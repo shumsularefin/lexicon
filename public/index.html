@@ -5,33 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0A0A0B" />
   <title>Lexicon — Focused Vocabulary Workspace</title>
-  <meta name="description" content="Zero-friction, offline-first vocabulary studio with Gemini auto-enrichment, Google-rhythm pronunciation, spaced repetition, and cross-device cloud sync." />
+  <meta name="description" content="Capture, define and master new words. Smart autocomplete, spelling correction, Gemini AI definitions, spaced repetition and cross-device sync — offline-first." />
   <meta property="og:title" content="Lexicon — Focused Vocabulary Workspace" />
-  <meta property="og:description" content="Capture and master new vocabulary effortlessly—offline-first, cross-device synced, and distraction-free." />
+  <meta property="og:description" content="Capture and master new vocabulary effortlessly — offline-first, cross-device synced, and distraction-free." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://lexicon-prc.web.app/" />
   <meta name="twitter:card" content="summary" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="manifest" href="./manifest.json" />
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://api.datamuse.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/styles.css" />
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <link rel="stylesheet" href="./css/app.css" />
+  <script>
+    // Apply saved theme before first paint (no flash)
+    try {
+      var s = JSON.parse(localStorage.getItem('lexicon_studio_state_v1') || '{}');
+      if (s.settings && s.settings.theme === 'light') { document.documentElement.classList.remove('dark'); document.documentElement.classList.add('light'); }
+    } catch (e) {}
+  </script>
 </head>
-<body class="h-screen flex flex-col overflow-hidden">
+<body class="h-[100dvh] flex flex-col overflow-hidden">
+  <a href="#mainContent" class="skip-link">Skip to content</a>
 
-  <!-- IDE Top Titlebar (Antigravity / Codex style) -->
+  <!-- TOP BAR -->
   <header class="topbar-ide h-11 px-3.5 flex items-center justify-between gap-3 shrink-0 select-none">
     <div class="flex items-center gap-3 min-w-0">
-      <div class="flex items-center gap-2">
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-primary);">
+      <div class="flex items-center gap-2 brand-mark">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path>
         </svg>
         <span class="font-semibold text-[13px] tracking-tight">Lexicon</span>
@@ -42,48 +45,48 @@
 
     <div class="flex items-center gap-1.5 shrink-0">
       <button id="openQuickAddBar" class="hidden sm:inline-flex items-center gap-2 h-7 px-2.5 rounded-lg text-[12px] btn-ghost">
-        <span>Quick capture</span>
+        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+        <span>Find or add a word</span>
         <span class="kbd">⌘K</span>
       </button>
       <button id="networkStatusPill" title="Toggle Online / Offline mode" class="h-7 px-2.5 rounded-lg text-[11px] font-mono-code flex items-center gap-1.5 btn-ghost">
-        <span id="networkDot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        <span id="networkDot" class="status-dot is-online"></span>
         <span id="networkLabel" class="hidden md:inline">Online</span>
       </button>
-      <div id="topbarVoiceToggle" class="hidden sm:inline-flex items-center p-0.5 rounded-lg text-[11px] font-mono-code" style="background: var(--bg-elevated); border: 1px solid var(--border);" title="Pronunciation voice (Female / Male) · Tap Listen twice for slow syllables">
+      <div id="topbarVoiceToggle" class="hidden sm:inline-flex items-center p-0.5 rounded-lg text-[11px] font-mono-code" style="background: var(--bg-elevated); border: 1px solid var(--border);" title="Pronunciation voice (Female / Male)">
         <button data-voice-gender="female" class="vg-btn px-1.5 py-0.5 rounded-md transition-colors">F</button>
         <button data-voice-gender="male" class="vg-btn px-1.5 py-0.5 rounded-md transition-colors">M</button>
       </div>
-      <button id="themeToggleBtn" class="h-7 w-7 rounded-lg flex items-center justify-center btn-ghost" title="Toggle Dark / Light contrast theme" aria-label="Toggle theme">
+      <button id="themeToggleBtn" class="h-7 w-7 rounded-lg flex items-center justify-center btn-ghost" title="Toggle Dark / Light theme" aria-label="Toggle theme">
         <i id="themeIcon" data-lucide="sun" class="w-3.5 h-3.5"></i>
       </button>
-      <button id="toggleInspectorBtn" class="hidden xl:flex h-7 w-7 rounded-lg items-center justify-center btn-ghost" title="Toggle Progress Inspector Pane" aria-label="Toggle right pane">
+      <button id="toggleInspectorBtn" class="hidden xl:flex h-7 w-7 rounded-lg items-center justify-center btn-ghost" title="Toggle progress pane" aria-label="Toggle right pane">
         <i data-lucide="panel-right" class="w-3.5 h-3.5"></i>
       </button>
       <button id="googleAuthTopBtn" class="h-7 px-2.5 rounded-lg flex items-center gap-1.5 text-[11px] font-medium btn-ghost" title="Sign in with Google to sync across phone & PC">
         <span id="topAuthAvatar" class="hidden w-4 h-4 rounded-full overflow-hidden shrink-0"></span>
-        <i id="topAuthIcon" data-lucide="user-circle-2" class="w-3.5 h-3.5"></i>
+        <i id="topAuthIcon" data-lucide="circle-user-round" class="w-3.5 h-3.5"></i>
         <span id="topAuthLabel" class="hidden md:inline">Sign in</span>
       </button>
-      <button id="profileDrawerBtn" class="h-7 px-2 rounded-lg flex items-center gap-1.5 text-[11px] font-mono-code btn-ghost" title="Learning log & progress">
+      <button id="profileDrawerBtn" class="h-7 px-2 rounded-lg flex items-center gap-1 text-[11px] font-mono-code btn-ghost" title="Learning log & progress">
+        <i data-lucide="flame" class="w-3.5 h-3.5 streak-flame"></i>
         <span id="headerStreakCount" style="color: var(--text-primary);">0d</span>
       </button>
     </div>
   </header>
 
-  <!-- 3-Pane IDE Workspace Shell -->
+  <!-- 3-PANE WORKSPACE -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
 
-    <!-- LEFT SIDEBAR (Codex / Claude Desktop Rail) -->
+    <!-- LEFT SIDEBAR -->
     <aside id="sidebar" class="sidebar-rail hidden lg:flex w-60 flex-col justify-between p-2.5 shrink-0 overflow-hidden">
       <div class="flex flex-col min-h-0 flex-1 space-y-4">
-        <!-- Top Action Button (like + New Conversation in Antigravity) -->
-        <button id="sidebarNewWordBtn" class="w-full h-8 px-3 rounded-lg text-[12px] font-medium flex items-center justify-between elevated hover:bg-[var(--bg-hover)] transition-colors">
+        <button id="sidebarNewWordBtn" class="w-full h-8 px-3 rounded-lg text-[12px] font-medium flex items-center justify-between elevated lift">
           <span class="flex items-center gap-2"><i data-lucide="plus" class="w-3.5 h-3.5"></i> New word</span>
           <span class="kbd">⌘K</span>
         </button>
 
-        <!-- Morphing Pill Primary Navigation -->
-        <div id="sidebarNavWrap" class="nav-container space-y-0.5">
+        <nav id="sidebarNavWrap" class="nav-container space-y-0.5" aria-label="Primary">
           <div id="sidebarMorphPill" class="sidebar-morph-pill" aria-hidden="true"></div>
           <button data-tab="dashboard" class="nav-item active w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
             <span class="flex items-center gap-2.5"><i data-lucide="terminal" class="w-3.5 h-3.5"></i> Today</span>
@@ -94,10 +97,10 @@
           </button>
           <button data-tab="review" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
             <span class="flex items-center gap-2.5"><i data-lucide="layers" class="w-3.5 h-3.5"></i> Review Cards</span>
-            <span id="navDueCount" class="font-mono-code text-[11px]" style="color: var(--text-muted);">0</span>
+            <span id="navDueCount" class="nav-badge font-mono-code text-[11px]">0</span>
           </button>
           <button data-tab="quiz" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
-            <span class="flex items-center gap-2.5"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Practice Quiz</span>
+            <span class="flex items-center gap-2.5"><i data-lucide="circle-check-big" class="w-3.5 h-3.5"></i> Practice Quiz</span>
           </button>
           <button data-tab="recap" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
             <span class="flex items-center gap-2.5"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> Daily Recap</span>
@@ -106,74 +109,78 @@
             <span class="flex items-center gap-2.5"><i data-lucide="hash" class="w-3.5 h-3.5"></i> Categories</span>
           </button>
           <button data-tab="settings" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center gap-2.5">
-            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Settings
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Settings &amp; AI
           </button>
           <button data-tab="backup" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center gap-2.5">
             <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> Backup
           </button>
-        </div>
+        </nav>
 
-        <!-- Recents List in Sidebar (Just like Codex / Claude) -->
         <div class="pt-3 border-t flex-1 min-h-0 flex flex-col" style="border-color: var(--border);">
           <div class="px-2.5 mb-1.5 text-[11px] font-medium" style="color: var(--text-muted);">Recents</div>
           <div id="sidebarRecentsList" class="space-y-0.5 overflow-y-auto flex-1 pr-1"></div>
         </div>
       </div>
 
-      <!-- Quiet Bottom Goal Status -->
       <div class="pt-2.5 border-t space-y-1.5" style="border-color: var(--border);">
         <div class="flex items-center justify-between text-[11px] px-1">
           <span style="color: var(--text-muted);">Daily goal</span>
           <span id="sidebarGoalText" class="font-mono-code" style="color: var(--text-secondary);">0 / 5</span>
         </div>
         <div class="w-full h-1 rounded-full overflow-hidden" style="background: var(--bg-hover);">
-          <div id="sidebarGoalBar" class="h-full rounded-full transition-all duration-500" style="width: 0%; background: var(--text-primary);"></div>
+          <div id="sidebarGoalBar" class="goal-bar h-full rounded-full" style="width: 0%;"></div>
         </div>
       </div>
     </aside>
 
-    <!-- CENTER FOCUSED WORKSPACE -->
-    <main id="mainContent" class="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-28 lg:pb-5 flex flex-col">
+    <!-- CENTER WORKSPACE -->
+    <main id="mainContent" class="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-28 lg:pb-5 flex flex-col" tabindex="-1">
       <div class="max-w-2xl w-full mx-auto flex-1 flex flex-col">
         <div class="flex-1 space-y-7 pb-8">
 
-        <!-- =============================================================== -->
-        <!-- VIEW 1: TODAY (ANTIGRAVITY / CODEX ULTRA-FOCUSED STUDIO)        -->
-        <!-- =============================================================== -->
-        <section id="view-dashboard" class="space-y-7 animate-in">
-
-          <!-- Calm Focused Prompt Heading -->
-          <div class="pt-2 sm:pt-6 space-y-1.5">
+        <!-- VIEW: TODAY -->
+        <section id="view-dashboard" class="view space-y-7">
+          <div class="hero-head pt-2 sm:pt-6 space-y-1.5">
             <div id="dashboardDateTag" class="font-mono-code text-[11px]" style="color: var(--text-muted);">TODAY</div>
-            <h1 class="text-xl sm:text-2xl font-medium tracking-tight">What word did you discover?</h1>
+            <h1 class="text-xl sm:text-2xl font-medium tracking-tight"><span class="shine-text">What word did you discover?</span></h1>
           </div>
 
-          <!-- IDE COMPOSER CAPTURE BOX (Type -> Enter -> Saved) -->
+          <!-- COMPOSER -->
           <div id="heroCaptureWrap" class="hero-capture-wrap">
-            <div class="hero-capture overflow-hidden">
-              <!-- Input Area -->
-              <div class="px-4 pt-3.5 pb-2.5">
-                <input id="inlineWordInput" type="text" autocomplete="off" spellcheck="true"
-                  placeholder="Type any word to auto-fill meaning, syllables & audio..."
+            <div class="hero-capture">
+              <div class="relative px-4 pt-3.5 pb-2.5">
+                <input id="inlineWordInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inlineSuggest"
+                  placeholder="Type a word — we suggest & fix spelling…"
                   class="w-full bg-transparent text-[15px] sm:text-base focus:outline-none"
                   style="color: var(--text-primary);" />
               </div>
+              <div id="inlineSuggest" class="suggest-list" role="listbox" aria-label="Word suggestions"></div>
 
-              <!-- Smooth Unfolding Gemini / Offline Breakdown -->
               <div id="inlineEnrichPanel" class="morph-collapse">
                 <div>
                   <div class="mx-3 mb-2 rounded-xl border overflow-hidden" style="border-color: var(--border); background: var(--bg-app);">
-                    <div class="px-3.5 py-2 flex items-center justify-between text-[11px] font-mono-code border-b" style="border-color: var(--border); color: var(--text-muted);">
-                      <span id="inlineStatusText">Looking up...</span>
-                      <span id="inlineSourceTag" style="color: var(--text-secondary);"></span>
+                    <div class="px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono-code border-b" style="border-color: var(--border); color: var(--text-muted);">
+                      <span id="inlineStatusText" class="truncate">Looking up…</span>
+                      <span id="inlineSourceTag" class="truncate" style="color: var(--text-secondary);"></span>
+                    </div>
+
+                    <div id="inlineSkeleton" class="p-3.5 space-y-2.5 hidden">
+                      <div class="skeleton h-4 w-1/3"></div>
+                      <div class="skeleton h-3 w-full"></div>
+                      <div class="skeleton h-3 w-5/6"></div>
+                      <div class="skeleton h-3 w-2/3"></div>
                     </div>
 
                     <div id="inlineResultBody" class="p-3.5 space-y-3 hidden">
+                      <div id="inlineDidYouMean" class="did-you-mean hidden"></div>
+                      <div id="inlineNotice" class="notice-line hidden"></div>
+
                       <div class="flex items-center justify-between gap-2 flex-wrap">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span id="inlineResWord" class="text-base font-semibold"></span>
                           <span id="inlineResSyllables" class="code-chip"></span>
                           <span id="inlineResIpa" class="font-mono-code text-[11px]" style="color: var(--text-muted);"></span>
+                          <span id="inlineInLibrary" class="badge-soft hidden">in library</span>
                         </div>
                         <button id="inlineListenBtn" type="button" class="btn-ghost h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1.5">
                           <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Listen
@@ -181,45 +188,51 @@
                       </div>
 
                       <div id="inlineMeaningsList" class="space-y-1.5"></div>
-
                       <div id="inlineTipRow" class="text-[12px] leading-relaxed pl-3 border-l-2" style="border-color: var(--border-strong); color: var(--text-secondary);"></div>
+
+                      <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+                        <span style="color: var(--text-muted);">Not right? Try</span>
+                        <div id="inlineSourceChips" class="flex items-center gap-1 flex-wrap"></div>
+                      </div>
 
                       <div class="pt-1 flex flex-wrap items-center justify-between gap-2">
                         <div class="flex items-center gap-1.5 flex-wrap" id="inlineCategoryPills"></div>
-                        <button id="inlineCustomizeBtn" type="button" class="text-[11px] hover:underline" style="color: var(--text-muted);">Edit details</button>
+                        <button id="inlineCustomizeBtn" type="button" class="btn-ghost h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1.5">
+                          <i data-lucide="pencil" class="w-3 h-3"></i> Edit everything
+                        </button>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- IDE Composer Bottom Toolbar (just like Codex & Antigravity) -->
               <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 border-t" style="border-color: var(--border);">
                 <div class="flex items-center gap-2 text-[11px] min-w-0">
                   <button id="inlineClearBtn" class="hidden h-6 px-2 rounded-md btn-ghost text-[11px]">Clear</button>
-                  <span id="composerEngineLabel" class="font-mono-code truncate" style="color: var(--text-muted);">Gemini / Offline Dict</span>
+                  <span id="composerEngineLabel" class="font-mono-code truncate" style="color: var(--text-muted);">Dictionary · Offline ready</span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <span class="hidden sm:inline font-mono-code text-[10px]" style="color: var(--text-muted);">↵ save</span>
-                  <button id="inlineActionBtn" class="btn-primary h-7 w-7 sm:w-auto sm:px-3 rounded-full text-xs font-medium flex items-center justify-center gap-1.5" title="Lookup or Save">
-                    <span id="inlineActionLabel" class="hidden sm:inline">Save</span>
+                  <span class="hidden sm:inline font-mono-code text-[10px]" style="color: var(--text-muted);">↑↓ pick · ↵ look up / save</span>
+                  <button id="inlineActionBtn" class="btn-primary h-7 w-7 sm:w-auto sm:px-3 rounded-full text-xs font-medium flex items-center justify-center gap-1.5" title="Look up or save">
+                    <span id="inlineActionLabel" class="hidden sm:inline">Look up</span>
                     <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
                   </button>
                 </div>
               </div>
             </div>
 
-            <!-- Quiet Try Prompts -->
-            <div class="flex items-center gap-2.5 text-[11px] mt-2.5 px-1" style="color: var(--text-muted);">
+            <div class="flex items-center gap-2.5 text-[11px] mt-2.5 px-1 flex-wrap" style="color: var(--text-muted);">
               <span>Try</span>
-              <button type="button" data-quick-try="alacrity" class="inline-try code-chip hover:border-[var(--text-muted)] transition-colors">alacrity</button>
-              <button type="button" data-quick-try="equanimity" class="inline-try code-chip hover:border-[var(--text-muted)] transition-colors">equanimity</button>
-              <button type="button" data-quick-try="pithy" class="inline-try code-chip hover:border-[var(--text-muted)] transition-colors">pithy</button>
+              <button type="button" data-quick-try="alacrity" class="inline-try code-chip">alacrity</button>
+              <button type="button" data-quick-try="equanimity" class="inline-try code-chip">equanimity</button>
+              <button type="button" data-quick-try="seperate" class="inline-try code-chip" title="Misspelled on purpose — see the correction">seperate</button>
+              <span class="mx-1">·</span>
+              <button type="button" id="openBulkAddInline" class="hover:underline">Add many at once</button>
             </div>
           </div>
 
-          <!-- Inline Progress & Peaks for Mobile / Tablet (when right inspector pane is hidden below xl) -->
-          <div id="mobileProgressSection" class="xl:hidden space-y-4">
+          <!-- Mobile progress -->
+          <div id="mobileProgressSection" class="xl:hidden">
             <div class="surface rounded-xl px-4 py-3 grid grid-cols-3 gap-3 text-center">
               <div>
                 <div class="text-[11px]" style="color: var(--text-muted);">Today</div>
@@ -230,13 +243,18 @@
                 <div id="mobStreak" class="font-mono-code text-sm font-semibold mt-0.5">0d</div>
               </div>
               <div>
-                <div class="text-[11px]" style="color: var(--text-muted);">Due</div>
-                <div id="mobDueCount" class="font-mono-code text-sm font-semibold mt-0.5">0</div>
+                <button id="mobDueBtn" class="w-full">
+                  <div class="text-[11px]" style="color: var(--text-muted);">Due</div>
+                  <div id="mobDueCount" class="font-mono-code text-sm font-semibold mt-0.5">0</div>
+                </button>
               </div>
             </div>
           </div>
 
-          <!-- Recent Captures Stream (Clean Codex-style feed) -->
+          <!-- Word of the day -->
+          <div id="wotdCard" class="wotd-card surface rounded-xl p-4 space-y-2 hidden"></div>
+
+          <!-- Recent captures -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between px-0.5">
               <span class="text-[11px] font-medium uppercase tracking-wider" style="color: var(--text-muted);">Recent Captures</span>
@@ -245,7 +263,7 @@
             <div id="recentWordsList" class="surface rounded-xl divide-y overflow-hidden" style="border-color: var(--border);"></div>
           </div>
 
-          <!-- Peaks Card shown inline below xl, or mirrored in Right Inspector on xl+ -->
+          <!-- Mobile peaks + heatmap -->
           <div class="xl:hidden surface rounded-xl p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-baseline gap-2">
@@ -258,15 +276,16 @@
                 <button data-range="90" class="mob-tf-btn px-2 py-0.5 rounded text-[11px] font-mono-code">90D</button>
               </div>
             </div>
-            <div class="relative h-44 w-full">
-              <canvas id="peaksChartMobile"></canvas>
+            <div id="peaksChartMobile" class="peaks-chart relative h-40 w-full"></div>
+            <div class="pt-2 border-t" style="border-color: var(--border);">
+              <div class="text-[11px] mb-2" style="color: var(--text-muted);">Activity · last 16 weeks</div>
+              <div id="heatmapMobile" class="heatmap"></div>
             </div>
           </div>
-
         </section>
 
-        <!-- VIEW 2: VOCABULARY -->
-        <section id="view-vocabulary" class="hidden space-y-5 animate-in">
+        <!-- VIEW: VOCABULARY -->
+        <section id="view-vocabulary" class="view hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 class="text-lg font-semibold tracking-tight">Vocabulary</h1>
@@ -274,6 +293,9 @@
             </div>
             <div class="flex items-center gap-2">
               <button id="loadStarterBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs hidden">Load starter words</button>
+              <button id="bulkAddBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5">
+                <i data-lucide="list-plus" class="w-3.5 h-3.5"></i> Bulk add
+              </button>
               <button id="vocabAddBtn" class="btn-primary h-8 px-3.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Word
               </button>
@@ -283,64 +305,75 @@
           <div class="surface rounded-xl p-2 flex flex-col md:flex-row items-stretch md:items-center gap-2">
             <div class="relative flex-1">
               <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2" style="color: var(--text-muted);"></i>
-              <input id="vocabSearchInput" type="text" placeholder="Search words, meanings, examples..." class="input-field w-full h-8 pl-8 pr-3 rounded-lg text-xs" />
+              <input id="vocabSearchInput" type="search" placeholder="Search words, meanings, notes…" class="input-field w-full h-8 pl-8 pr-3 rounded-lg text-xs" />
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <select id="vocabCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs"></select>
-              <select id="vocabPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs"></select>
-              <select id="vocabSortSelect" class="input-field h-8 px-2.5 rounded-lg text-xs">
+              <button id="vocabStarFilter" class="btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1" aria-pressed="false" title="Show starred only">
+                <i data-lucide="star" class="w-3.5 h-3.5"></i> Starred
+              </button>
+              <select id="vocabCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
+              <select id="vocabPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
+              <select id="vocabSortSelect" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Sort">
                 <option value="recent">Recent</option>
                 <option value="az">A–Z</option>
                 <option value="mastery">Mastery</option>
+                <option value="due">Due first</option>
               </select>
             </div>
           </div>
 
           <div id="vocabGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+          <div id="vocabMore" class="flex justify-center"></div>
         </section>
 
-        <!-- VIEW 3: REVIEW CARDS -->
-        <section id="view-review" class="hidden space-y-5 animate-in">
+        <!-- VIEW: REVIEW -->
+        <section id="view-review" class="view hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 class="text-lg font-semibold tracking-tight">Review Cards</h1>
-              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Active recall flashcards with keyboard shortcuts.</p>
+              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Spaced-repetition flashcards · Space to flip · 1 / 2 to rate.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <input id="reviewSearchInput" type="text" placeholder="Filter..." class="input-field h-8 px-2.5 rounded-lg text-xs w-28 sm:w-36" />
-              <select id="reviewCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs"></select>
-              <select id="reviewPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs"></select>
+              <input id="reviewSearchInput" type="search" placeholder="Filter…" class="input-field h-8 px-2.5 rounded-lg text-xs w-28 sm:w-36" />
+              <select id="reviewCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
+              <select id="reviewPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
+              <select id="reviewScopeSelect" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Which cards">
+                <option value="due">Due first</option>
+                <option value="dueOnly">Due only</option>
+                <option value="starred">Starred</option>
+                <option value="all">Everything (shuffled)</option>
+              </select>
               <button id="restartReviewBtn" class="btn-ghost h-8 px-2.5 rounded-lg text-xs">Restart</button>
             </div>
           </div>
           <div id="reviewStage" class="max-w-xl mx-auto"></div>
         </section>
 
-        <!-- VIEW 4: PRACTICE QUIZ -->
-        <section id="view-quiz" class="hidden space-y-5 animate-in">
+        <!-- VIEW: QUIZ -->
+        <section id="view-quiz" class="view hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 class="text-lg font-semibold tracking-tight">Practice Quiz</h1>
-              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Match your saved definitions to the right words.</p>
+              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Three modes: pick the word, pick the meaning, or spell it from audio.</p>
             </div>
             <div id="quizFilterControls" class="flex flex-wrap items-center gap-2">
-              <input id="quizSearchInput" type="text" placeholder="Filter..." class="input-field h-8 px-2.5 rounded-lg text-xs w-28 sm:w-36" />
-              <select id="quizCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs"></select>
-              <select id="quizPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs"></select>
+              <input id="quizSearchInput" type="search" placeholder="Filter…" class="input-field h-8 px-2.5 rounded-lg text-xs w-28 sm:w-36" />
+              <select id="quizCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
+              <select id="quizPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
             </div>
           </div>
           <div id="quizStage" class="max-w-xl mx-auto"></div>
         </section>
 
-        <!-- VIEW 5: DAILY RECAP -->
-        <section id="view-recap" class="hidden space-y-5 animate-in">
+        <!-- VIEW: RECAP -->
+        <section id="view-recap" class="view hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 class="text-lg font-semibold tracking-tight">Daily Recap</h1>
-              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Words grouped by the calendar day you added them.</p>
+              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Words grouped by the day you added them.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <select id="recapQuickFilter" class="input-field h-8 px-2.5 rounded-lg text-xs">
+              <select id="recapQuickFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Date filter">
                 <option value="all">All dates</option>
                 <option value="today">Today</option>
                 <option value="yesterday">Yesterday</option>
@@ -348,20 +381,20 @@
                 <option value="7days">7 days ago</option>
                 <option value="unknown">Date unknown</option>
               </select>
-              <input id="recapDatePicker" type="date" class="input-field h-8 px-2.5 rounded-lg text-xs" />
+              <input id="recapDatePicker" type="date" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Pick a date" />
             </div>
           </div>
           <div id="recapList" class="space-y-5"></div>
         </section>
 
-        <!-- VIEW 6: CATEGORIES -->
-        <section id="view-categories" class="hidden space-y-5 animate-in">
+        <!-- VIEW: CATEGORIES -->
+        <section id="view-categories" class="view hidden space-y-5">
           <div>
             <h1 class="text-lg font-semibold tracking-tight">Categories</h1>
-            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Group your vocabulary cleanly. Deleting a category preserves its words.</p>
+            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Group your vocabulary. Deleting a category keeps its words.</p>
           </div>
           <div class="surface rounded-xl p-3 flex flex-col sm:flex-row gap-2">
-            <input id="newCategoryInput" type="text" placeholder="New category name..." class="input-field flex-1 h-9 px-3 rounded-lg text-xs" />
+            <input id="newCategoryInput" type="text" placeholder="New category name…" class="input-field flex-1 h-9 px-3 rounded-lg text-xs" />
             <button id="createCategoryBtn" class="btn-primary h-9 px-4 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i> Create
             </button>
@@ -369,40 +402,65 @@
           <div id="categoriesList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
         </section>
 
-        <!-- VIEW 7: SETTINGS -->
-        <section id="view-settings" class="hidden space-y-5 animate-in">
+        <!-- VIEW: SETTINGS -->
+        <section id="view-settings" class="view hidden space-y-5">
           <div>
             <h1 class="text-lg font-semibold tracking-tight">Settings &amp; AI</h1>
-            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Gemini enrichment, offline dictionary fallback, daily goal, and voice playback.</p>
+            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Gemini AI, lookups, daily goal and voice playback.</p>
           </div>
 
+          <!-- Gemini -->
           <div class="surface rounded-xl p-5 space-y-4">
-            <div class="flex items-center justify-between gap-4">
+            <div class="flex items-start justify-between gap-4">
               <div>
-                <h2 class="text-sm font-medium">Gemini Auto-Enrichment &amp; Offline Mode</h2>
-                <p class="text-xs mt-0.5" style="color: var(--text-muted);">Online uses Gemini (if key set) or Free Dictionary. Offline uses the embedded Oxford-style lexicon.</p>
+                <h2 class="text-sm font-medium flex items-center gap-2"><i data-lucide="sparkles" class="w-4 h-4 ai-glyph"></i> Gemini AI</h2>
+                <p class="text-xs mt-0.5" style="color: var(--text-muted);">Learner-friendly definitions, spelling auto-correct, example sentences and memory tricks. Your key stays on this device and is never synced.</p>
               </div>
-              <label class="inline-flex items-center gap-2 text-xs cursor-pointer shrink-0">
-                <input id="simulateOfflineToggle" type="checkbox" class="accent-white w-4 h-4" />
-                <span class="font-mono-code text-[11px]">Simulate Offline</span>
-              </label>
+              <span id="geminiStatusBadge" class="badge-soft shrink-0">not set</span>
             </div>
             <div class="space-y-1.5">
-              <label for="geminiKeyInput" class="text-xs" style="color: var(--text-secondary);">Optional Gemini API Key (stored locally)</label>
+              <label for="geminiKeyInput" class="text-xs" style="color: var(--text-secondary);">API key · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="underline decoration-dotted">get a free key</a></label>
               <div class="flex gap-2">
-                <input id="geminiKeyInput" type="password" placeholder="AIza... (optional)" class="input-field flex-1 h-9 px-3 rounded-lg text-xs font-mono-code" />
-                <button id="saveGeminiKeyBtn" class="btn-primary h-9 px-4 rounded-lg text-xs font-medium">Save</button>
+                <div class="relative flex-1">
+                  <input id="geminiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" class="input-field w-full h-9 pl-3 pr-9 rounded-lg text-xs font-mono-code" />
+                  <button id="toggleKeyVisibility" type="button" class="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md" style="color: var(--text-muted);" aria-label="Show or hide key">
+                    <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <button id="saveGeminiKeyBtn" class="btn-primary h-9 px-4 rounded-lg text-xs font-medium">Save &amp; test</button>
               </div>
+              <div id="geminiTestResult" class="text-[11px] font-mono-code min-h-[1rem]" style="color: var(--text-muted);"></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1">
+                <label for="geminiModelSelect" class="text-xs" style="color: var(--text-secondary);">Model</label>
+                <select id="geminiModelSelect" class="input-field w-full h-9 px-3 rounded-lg text-xs">
+                  <option value="auto">Auto · fastest available Flash model</option>
+                </select>
+              </div>
+              <div class="space-y-2 pt-5">
+                <label class="flex items-center gap-2 text-xs cursor-pointer">
+                  <input id="useGeminiToggle" type="checkbox" class="toggle" checked />
+                  <span>Use Gemini first for lookups</span>
+                </label>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-1 border-t" style="border-color: var(--border);">
+              <label class="inline-flex items-center gap-2 text-xs cursor-pointer pt-3">
+                <input id="simulateOfflineToggle" type="checkbox" class="toggle" />
+                <span>Offline mode (use only the built-in lexicon)</span>
+              </label>
+              <button id="clearLookupCacheBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs ml-auto mt-3">Clear lookup cache</button>
             </div>
           </div>
 
           <div class="surface rounded-xl p-5 flex items-center justify-between gap-4">
             <div>
               <h2 class="text-sm font-medium">Daily Word Target</h2>
-              <p class="text-xs mt-0.5" style="color: var(--text-muted);">Words added or reviewed each day to maintain your habit streak.</p>
+              <p class="text-xs mt-0.5" style="color: var(--text-muted);">Words added or reviewed each day to keep your streak.</p>
             </div>
             <div class="flex items-center gap-2">
-              <input id="dailyGoalInput" type="number" min="1" max="50" value="5" class="input-field w-16 h-9 px-2 rounded-lg text-xs font-mono-code text-center" />
+              <input id="dailyGoalInput" type="number" min="1" max="50" value="5" class="input-field w-16 h-9 px-2 rounded-lg text-xs font-mono-code text-center" aria-label="Daily goal" />
               <button id="saveGoalBtn" class="btn-ghost h-9 px-3 rounded-lg text-xs">Update</button>
             </div>
           </div>
@@ -410,8 +468,8 @@
           <div class="surface rounded-xl p-5 space-y-4">
             <div class="flex items-center justify-between gap-3">
               <div>
-                <h2 class="text-sm font-medium">Pronunciation &amp; Google Rhythm</h2>
-                <p class="text-xs mt-0.5" style="color: var(--text-muted);">Tap Listen 1× Normal → 2× Slow syllable pace → 3× Normal. Standard clear Male &amp; Female voices.</p>
+                <h2 class="text-sm font-medium">Pronunciation</h2>
+                <p class="text-xs mt-0.5" style="color: var(--text-muted);">Tap Listen repeatedly: 1× normal → 2× slow → 3× normal.</p>
               </div>
               <button id="refreshVoicesBtn" class="btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1.5 shrink-0">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
@@ -419,30 +477,30 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div class="inline-flex items-center p-1 rounded-lg" style="background: var(--bg-elevated); border: 1px solid var(--border);">
-                <button type="button" data-voice-gender="female" class="vg-settings-btn px-3 py-1 rounded-md text-xs font-medium transition-colors">Female · Standard</button>
-                <button type="button" data-voice-gender="male" class="vg-settings-btn px-3 py-1 rounded-md text-xs font-medium transition-colors">Male · Standard</button>
+                <button type="button" data-voice-gender="female" class="vg-settings-btn px-3 py-1 rounded-md text-xs font-medium transition-colors">Female</button>
+                <button type="button" data-voice-gender="male" class="vg-settings-btn px-3 py-1 rounded-md text-xs font-medium transition-colors">Male</button>
               </div>
               <label class="inline-flex items-center gap-2 text-xs cursor-pointer">
-                <input id="googleRhythmToggle" type="checkbox" class="accent-white w-4 h-4" checked />
-                <span>Google rhythm (Normal → Slow → Normal)</span>
+                <input id="googleRhythmToggle" type="checkbox" class="toggle" checked />
+                <span>Normal → Slow → Normal rhythm</span>
               </label>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div class="space-y-1">
-                <label for="voiceSelect" class="text-xs" style="color: var(--text-secondary);">System Voice Override</label>
+                <label for="voiceSelect" class="text-xs" style="color: var(--text-secondary);">System voice</label>
                 <select id="voiceSelect" class="input-field w-full h-9 px-3 rounded-lg text-xs"></select>
               </div>
               <div class="space-y-1">
-                <label for="speedSelect" class="text-xs" style="color: var(--text-secondary);">Base Playback Speed</label>
+                <label for="speedSelect" class="text-xs" style="color: var(--text-secondary);">Speed</label>
                 <select id="speedSelect" class="input-field w-full h-9 px-3 rounded-lg text-xs">
-                  <option value="0.85">Clear Relaxed (0.85×)</option>
-                  <option value="1">Standard Normal (1.0×)</option>
+                  <option value="0.85">Relaxed (0.85×)</option>
+                  <option value="1">Normal (1.0×)</option>
                   <option value="1.15">Brisk (1.15×)</option>
                 </select>
               </div>
             </div>
             <div class="flex flex-col sm:flex-row gap-2">
-              <input id="previewWordInput" type="text" value="ephemeral" class="input-field flex-1 h-9 px-3 rounded-lg text-xs" placeholder="Preview word" />
+              <input id="previewWordInput" type="text" value="ephemeral" class="input-field flex-1 h-9 px-3 rounded-lg text-xs" placeholder="Preview word" aria-label="Preview word" />
               <div class="flex gap-2">
                 <button id="previewVoiceBtn" class="btn-primary h-9 px-3.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
                   <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Preview
@@ -451,30 +509,42 @@
               </div>
             </div>
           </div>
+
+          <div class="surface rounded-xl p-5 flex items-center justify-between gap-4">
+            <div>
+              <h2 class="text-sm font-medium">Motion</h2>
+              <p class="text-xs mt-0.5" style="color: var(--text-muted);">Animations, confetti and transitions. Your system "reduce motion" setting is always respected.</p>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs cursor-pointer shrink-0">
+              <input id="motionToggle" type="checkbox" class="toggle" checked />
+              <span>Enabled</span>
+            </label>
+          </div>
         </section>
 
-        <!-- VIEW 8: BACKUP -->
-        <section id="view-backup" class="hidden space-y-5 animate-in">
+        <!-- VIEW: BACKUP -->
+        <section id="view-backup" class="view hidden space-y-5">
           <div>
             <h1 class="text-lg font-semibold tracking-tight">Backup &amp; Data</h1>
-            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Local-first storage. Export or import portable JSON backups anytime.</p>
+            <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Local-first storage. Export or import anytime.</p>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="surface rounded-xl p-5 space-y-3">
               <h2 class="text-sm font-medium">Export</h2>
-              <p class="text-xs" style="color: var(--text-muted);">Download your words, syllables, IPA, definitions, examples, and categories.</p>
+              <p class="text-xs" style="color: var(--text-muted);">Words, syllables, IPA, meanings, examples, notes and categories.</p>
               <div class="flex flex-wrap gap-2 pt-1">
                 <button id="exportJsonBtn" class="btn-primary h-9 px-3.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
-                  <i data-lucide="download" class="w-3.5 h-3.5"></i> Download JSON
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> JSON
                 </button>
-                <button id="exportFullProfileBtn" class="btn-ghost h-9 px-3 rounded-lg text-xs">Full Profile</button>
+                <button id="exportCsvBtn" class="btn-ghost h-9 px-3 rounded-lg text-xs" title="Spreadsheet / Anki-friendly">CSV / Anki</button>
+                <button id="exportFullProfileBtn" class="btn-ghost h-9 px-3 rounded-lg text-xs">Full profile</button>
               </div>
             </div>
 
             <div class="surface rounded-xl p-5 space-y-3">
               <h2 class="text-sm font-medium">Import</h2>
-              <select id="importMethodSelect" class="input-field w-full h-9 px-3 rounded-lg text-xs">
+              <select id="importMethodSelect" class="input-field w-full h-9 px-3 rounded-lg text-xs" aria-label="Import method">
                 <option value="merge">Merge with collection (no duplicates)</option>
                 <option value="replace">Replace entire collection</option>
               </select>
@@ -491,19 +561,17 @@
               <span class="font-mono-code text-[11px]" style="color: var(--text-muted);" id="offlineDictCountBadge">Embedded Lexicon Ready</span>
             </div>
             <p class="text-xs leading-relaxed" style="color: var(--text-secondary);">
-              Storage, search, flashcards, quizzes, daily recap, learning peaks, offline dictionary definitions, syllabification, and on-device speech synthesis work 100% offline.
+              Your library, search, flashcards, quizzes, recap, charts, the built-in lexicon, syllables and on-device speech all work offline.
             </p>
             <div class="pt-1 flex flex-wrap gap-2">
               <button id="resetDemoBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs">Restore starter 10 words</button>
-              <button id="clearAllDataBtn" class="h-8 px-3 rounded-lg text-xs font-medium" style="background: var(--danger-soft); color: var(--danger);">Clear all vocabulary</button>
+              <button id="clearAllDataBtn" class="btn-danger h-8 px-3 rounded-lg text-xs font-medium">Clear all vocabulary</button>
             </div>
           </div>
         </section>
 
-
         </div>
 
-        <!-- Minimal Footer & Live Community Stats (Pinned to Bottom) -->
         <footer class="mt-auto pt-5 border-t space-y-2.5 text-[11px] shrink-0" style="border-color: var(--border); color: var(--text-muted);">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -528,13 +596,23 @@
       </div>
     </main>
 
-    <!-- RIGHT IDE INSPECTOR PANE (Like Codex Changes/Sources & Claude Content Pane) -->
+    <!-- RIGHT INSPECTOR -->
     <aside id="rightInspector" class="inspector-rail hidden xl:flex w-80 flex-col p-4 space-y-4 shrink-0 overflow-y-auto">
-      <!-- Progress Summary Card -->
       <div class="surface rounded-xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-xs font-medium">Progress</span>
           <span id="kpiTodayPct" class="font-mono-code text-[11px]" style="color: var(--success);">0%</span>
+        </div>
+        <div class="flex items-center gap-3.5">
+          <svg id="goalRing" class="goal-ring w-14 h-14 shrink-0" viewBox="0 0 36 36" aria-hidden="true">
+            <circle cx="18" cy="18" r="15.5" class="goal-ring-track"></circle>
+            <circle cx="18" cy="18" r="15.5" class="goal-ring-fill" stroke-dasharray="97.4" stroke-dashoffset="97.4"></circle>
+          </svg>
+          <div class="min-w-0">
+            <div class="text-[11px]" style="color: var(--text-muted);">Today's goal</div>
+            <div id="kpiTodayCount" class="font-mono-code text-lg font-semibold leading-tight">0 / 5</div>
+            <div id="kpiGoalHint" class="text-[11px]" style="color: var(--text-secondary);">Let's get started</div>
+          </div>
         </div>
         <div id="drawerAuthCard" class="elevated rounded-xl p-3.5 space-y-3">
           <div class="flex items-center justify-between gap-2">
@@ -558,28 +636,21 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
-          <div class="elevated rounded-lg p-2.5">
-            <div class="text-[11px]" style="color: var(--text-muted);">Today</div>
-            <div id="kpiTodayCount" class="font-mono-code text-sm font-semibold mt-0.5">0 / 5</div>
-          </div>
+        <div class="grid grid-cols-3 gap-2">
           <div class="elevated rounded-lg p-2.5">
             <div class="text-[11px]" style="color: var(--text-muted);">Streak</div>
-            <div class="flex items-baseline gap-1.5 mt-0.5">
-              <span id="kpiStreak" class="font-mono-code text-sm font-semibold">0d</span>
-              <span id="kpiBestStreak" class="font-mono-code text-[10px]" style="color: var(--text-muted);">best 0d</span>
-            </div>
+            <div class="mt-0.5"><span id="kpiStreak" class="font-mono-code text-sm font-semibold">0d</span></div>
+            <div id="kpiBestStreak" class="font-mono-code text-[10px]" style="color: var(--text-muted);">best 0d</div>
           </div>
           <div class="elevated rounded-lg p-2.5">
-            <div class="text-[11px]" style="color: var(--text-muted);">Collected</div>
-            <div class="flex items-baseline gap-1.5 mt-0.5">
-              <span id="kpiTotalWords" class="font-mono-code text-sm font-semibold">0</span>
-              <span id="kpiMasteredSub" class="text-[10px]" style="color: var(--text-muted);">0 mastered</span>
-            </div>
+            <div class="text-[11px]" style="color: var(--text-muted);">Words</div>
+            <div class="mt-0.5"><span id="kpiTotalWords" class="font-mono-code text-sm font-semibold">0</span></div>
+            <div id="kpiMasteredSub" class="text-[10px]" style="color: var(--text-muted);">0 mastered</div>
           </div>
           <div class="elevated rounded-lg p-2.5">
             <div class="text-[11px]" style="color: var(--text-muted);">Due</div>
-            <div id="kpiDueCount" class="font-mono-code text-sm font-semibold mt-0.5">0</div>
+            <div class="mt-0.5"><span id="kpiDueCount" class="font-mono-code text-sm font-semibold">0</span></div>
+            <div class="text-[10px]" style="color: var(--text-muted);">to review</div>
           </div>
         </div>
         <button id="dashReviewBtn" class="btn-ghost w-full h-8 rounded-lg text-xs flex items-center justify-center gap-1.5">
@@ -587,7 +658,6 @@
         </button>
       </div>
 
-      <!-- Learning Peaks Inspector Card -->
       <div class="surface rounded-xl p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-medium">Learning Peaks</span>
@@ -599,65 +669,54 @@
             <button data-range="90" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">90D</button>
           </div>
         </div>
-        <div class="relative h-44 w-full">
-          <canvas id="peaksChart"></canvas>
-        </div>
+        <div id="peaksChart" class="peaks-chart relative h-40 w-full"></div>
         <div class="flex items-center justify-between text-[11px] font-mono-code pt-1 border-t" style="border-color: var(--border); color: var(--text-muted);">
           <span id="peakDayBadge">Peak: 0</span>
           <span id="avgDailyRate">Avg: 0/d</span>
         </div>
       </div>
 
-      <!-- Sources / Engine Status (just like Codex Sources card) -->
       <div class="surface rounded-xl p-4 space-y-2.5">
-        <div class="text-xs font-medium">Enrichment Engine</div>
+        <div class="text-xs font-medium">Activity</div>
+        <div id="heatmapDesktop" class="heatmap"></div>
+      </div>
+
+      <div class="surface rounded-xl p-4 space-y-2.5">
+        <div class="text-xs font-medium">Lookup Engine</div>
         <div class="space-y-1.5 text-[11px]" style="color: var(--text-secondary);">
-          <div class="flex items-center justify-between">
-            <span>Online lookup</span>
-            <span class="font-mono-code" style="color: var(--success);">ready</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span>Offline lexicon</span>
-            <span id="inspectorDictCount" class="font-mono-code">74 words</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span>Speech synthesis</span>
-            <span class="font-mono-code">on-device</span>
-          </div>
+          <div class="flex items-center justify-between"><span>Gemini AI</span><span id="inspectorGemini" class="font-mono-code">off</span></div>
+          <div class="flex items-center justify-between"><span>Dictionaries</span><span id="inspectorOnline" class="font-mono-code" style="color: var(--success);">ready</span></div>
+          <div class="flex items-center justify-between"><span>Offline lexicon</span><span id="inspectorDictCount" class="font-mono-code">0 words</span></div>
+          <div class="flex items-center justify-between"><span>Speech</span><span class="font-mono-code">on-device</span></div>
         </div>
       </div>
     </aside>
   </div>
 
-  <!-- NATIVE MOBILE FLOATING BOTTOM DOCK -->
-  <nav id="mobileBottomDock" class="lg:hidden fixed bottom-3 left-3 right-3 z-40 max-w-md mx-auto" style="padding-bottom: env(safe-area-inset-bottom);">
+  <!-- MOBILE DOCK -->
+  <nav id="mobileBottomDock" class="lg:hidden fixed bottom-3 left-3 right-3 z-40 max-w-md mx-auto" style="padding-bottom: env(safe-area-inset-bottom);" aria-label="Mobile">
     <div id="mobileDockInner" class="mobile-dock relative grid grid-cols-5 items-center">
       <div id="mobileDockPill" class="mobile-dock-pill" aria-hidden="true"></div>
       <button data-mobile-tab="dashboard" class="mobile-tab-btn active flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="terminal" class="w-4 h-4"></i>
-        <span>Today</span>
+        <i data-lucide="terminal" class="w-4 h-4"></i><span>Today</span>
       </button>
       <button data-mobile-tab="vocabulary" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="book-open" class="w-4 h-4"></i>
-        <span>Library</span>
+        <i data-lucide="book-open" class="w-4 h-4"></i><span>Library</span>
       </button>
       <button data-mobile-tab="review" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="layers" class="w-4 h-4"></i>
-        <span>Review</span>
+        <i data-lucide="layers" class="w-4 h-4"></i><span>Review</span>
       </button>
       <button data-mobile-tab="quiz" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-        <span>Quiz</span>
+        <i data-lucide="circle-check-big" class="w-4 h-4"></i><span>Quiz</span>
       </button>
       <button id="mobileMoreBtn" data-mobile-tab="more" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="layout-grid" class="w-4 h-4"></i>
-        <span>More</span>
+        <i data-lucide="layout-grid" class="w-4 h-4"></i><span>More</span>
       </button>
     </div>
   </nav>
 
-  <!-- MOBILE NATIVE BOTTOM SHEET -->
-  <div id="mobileMoreSheet" class="lg:hidden fixed inset-0 z-50 hidden items-end bg-black/65 backdrop-blur-sm">
+  <!-- MOBILE SHEET -->
+  <div id="mobileMoreSheet" class="overlay lg:hidden fixed inset-0 z-50 hidden items-end">
     <div class="bottom-sheet-panel w-full p-5 space-y-4" style="padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));">
       <div class="w-10 h-1 rounded-full mx-auto" style="background: var(--border-strong);"></div>
       <div class="flex items-center justify-between">
@@ -667,18 +726,10 @@
         </button>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
-        <button data-sheet-tab="recap" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium">
-          <i data-lucide="calendar" class="w-4 h-4"></i> Daily Recap
-        </button>
-        <button data-sheet-tab="categories" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium">
-          <i data-lucide="hash" class="w-4 h-4"></i> Categories
-        </button>
-        <button data-sheet-tab="settings" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium">
-          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i> Settings &amp; AI
-        </button>
-        <button data-sheet-tab="backup" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium">
-          <i data-lucide="hard-drive" class="w-4 h-4"></i> Backup &amp; Data
-        </button>
+        <button data-sheet-tab="recap" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="calendar" class="w-4 h-4"></i> Daily Recap</button>
+        <button data-sheet-tab="categories" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="hash" class="w-4 h-4"></i> Categories</button>
+        <button data-sheet-tab="settings" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i> Settings &amp; AI</button>
+        <button data-sheet-tab="backup" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="hard-drive" class="w-4 h-4"></i> Backup &amp; Data</button>
       </div>
       <div class="pt-3 border-t flex items-center justify-between gap-2" style="border-color: var(--border);">
         <div class="min-w-0">
@@ -686,104 +737,111 @@
           <div id="sheetAccountEmail" class="text-[11px] truncate" style="color: var(--text-muted);">Sync across phone &amp; PC</div>
         </div>
         <button id="sheetSignInBtn" class="btn-primary h-8 px-3.5 rounded-lg text-xs font-medium shrink-0">Sign in</button>
-        <button id="sheetSignOutBtn" class="hidden h-8 px-3.5 rounded-lg text-xs font-medium shrink-0" style="background: var(--danger-soft); color: var(--danger);">Sign out</button>
+        <button id="sheetSignOutBtn" class="hidden btn-danger h-8 px-3.5 rounded-lg text-xs font-medium shrink-0">Sign out</button>
       </div>
     </div>
   </div>
 
-  <!-- COMMAND PALETTE QUICK-ADD / EDIT MODAL -->
-  <div id="quickAddModal" class="fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-6 pt-12 sm:pt-20 bg-black/70 backdrop-blur-sm overflow-y-auto">
-    <div class="dialog-panel w-full max-w-lg overflow-hidden animate-in">
-      <div class="px-4 py-3 flex items-center gap-3 border-b" style="border-color: var(--border);">
-        <span class="font-mono-code text-sm" style="color: var(--text-muted);">›</span>
-        <input id="quickWordInput" type="text" autocomplete="off" spellcheck="true" placeholder="Type any word..." class="flex-1 bg-transparent text-sm sm:text-base focus:outline-none" style="color: var(--text-primary);" />
-        <button id="quickLookupBtn" class="btn-ghost h-7 px-2.5 rounded-lg text-[11px] font-mono-code shrink-0">Enrich</button>
+  <!-- WORD EDITOR (find / add / edit everything) -->
+  <div id="quickAddModal" class="overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-6 pt-8 sm:pt-16 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Word editor">
+    <div class="dialog-panel w-full max-w-2xl overflow-visible">
+      <div class="relative px-4 py-3 flex items-center gap-3 border-b" style="border-color: var(--border);">
+        <i data-lucide="search" class="w-4 h-4 shrink-0" style="color: var(--text-muted);"></i>
+        <input id="quickWordInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quickSuggest"
+          placeholder="Type any word…" class="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-medium focus:outline-none" style="color: var(--text-primary);" />
+        <button id="quickLookupBtn" class="btn-ghost h-7 px-2.5 rounded-lg text-[11px] font-mono-code shrink-0">Look up ↵</button>
         <button id="closeQuickAddBtn" class="p-1 rounded-lg hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
+        <div id="quickSuggest" class="suggest-list suggest-list--modal" role="listbox" aria-label="Word suggestions"></div>
       </div>
 
-      <div id="enrichStatusStrip" class="px-4 py-2 text-[11px] font-mono-code flex items-center justify-between border-b hidden" style="background: var(--bg-elevated); border-color: var(--border); color: var(--text-muted);">
-        <span id="enrichStatusText"></span>
-        <span id="enrichSourceBadge" style="color: var(--text-secondary);"></span>
+      <div id="enrichStatusStrip" class="px-4 py-2 text-[11px] font-mono-code flex items-center justify-between gap-2 border-b hidden" style="background: var(--bg-elevated); border-color: var(--border); color: var(--text-muted);">
+        <span id="enrichStatusText" class="truncate"></span>
+        <span id="enrichSourceBadge" class="truncate" style="color: var(--text-secondary);"></span>
       </div>
 
-      <div id="quickAddBody" class="p-4 space-y-3.5 max-h-[65vh] overflow-y-auto">
-        <div id="quickEmptyHint" class="py-4 text-center space-y-3">
-          <div class="text-xs" style="color: var(--text-secondary);">Type a word and press <span class="kbd">↵</span> to auto-fill syllables, IPA, meanings &amp; examples.</div>
+      <div id="quickAddBody" class="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
+        <div id="quickEmptyHint" class="py-6 text-center space-y-3">
+          <div class="text-xs" style="color: var(--text-secondary);">Type a word — pick a suggestion or press <span class="kbd">↵</span> to fetch syllables, IPA, meanings &amp; examples.<br />Or write everything yourself.</div>
           <div class="flex flex-wrap items-center justify-center gap-1.5" id="quickTryChips"></div>
+          <button id="startBlankBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs inline-flex items-center gap-1.5"><i data-lucide="pencil" class="w-3.5 h-3.5"></i> Start from scratch</button>
         </div>
 
-        <div id="quickResultWrap" class="hidden space-y-3.5">
-          <div class="elevated rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div id="quickResultWrap" class="hidden space-y-4">
+          <div id="editorDidYouMean" class="did-you-mean hidden"></div>
+          <div id="editorNotice" class="notice-line hidden"></div>
+          <div id="editorExistingNote" class="notice-line hidden"></div>
+
+          <!-- Sources -->
+          <div class="space-y-1.5">
+            <div class="editor-label">Get definitions from</div>
+            <div id="editorSourceChips" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Headword -->
+          <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
             <div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <h3 id="resWordTitle" class="text-base font-semibold"></h3>
-                <span id="resSyllables" class="code-chip"></span>
-              </div>
-              <div id="resIpa" class="font-mono-code text-[11px] mt-1" style="color: var(--text-muted);"></div>
+              <label for="manualSyllables" class="editor-label">Syllables</label>
+              <input id="manualSyllables" type="text" class="input-field w-full h-8 px-2.5 rounded-lg text-xs font-mono-code mt-1" placeholder="e·phem·er·al" />
             </div>
-            <button id="resListenBtn" class="btn-ghost h-7 px-2.5 rounded-lg text-xs flex items-center gap-1.5">
-              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Listen
-            </button>
+            <div>
+              <label for="manualIpa" class="editor-label">Pronunciation (IPA)</label>
+              <input id="manualIpa" type="text" class="input-field w-full h-8 px-2.5 rounded-lg text-xs font-mono-code mt-1" placeholder="/ɪˈfɛm.ər.əl/" />
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="resListenBtn" class="btn-ghost h-8 px-2.5 rounded-lg text-xs flex items-center gap-1.5"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i> Listen</button>
+              <button id="editorStarBtn" class="star-btn btn-ghost h-8 w-8 rounded-lg flex items-center justify-center" aria-pressed="false" title="Star this word"><i data-lucide="star" class="w-3.5 h-3.5"></i></button>
+            </div>
           </div>
 
+          <!-- Meanings -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-mono-code uppercase" style="color: var(--text-muted);">Select meanings</span>
-              <button id="toggleManualEditBtn" class="text-[11px] hover:underline" style="color: var(--text-secondary);">Edit details</button>
+            <div class="flex items-center justify-between gap-2">
+              <div class="editor-label">Meanings <span id="editorMeaningCount" class="font-mono-code"></span></div>
+              <div class="flex items-center gap-1.5">
+                <button id="selectNoneMeaningsBtn" class="text-[11px] hover:underline" style="color: var(--text-muted);">Unselect all</button>
+                <button id="addMeaningBtn" class="btn-ghost h-7 px-2.5 rounded-lg text-[11px] flex items-center gap-1"><i data-lucide="plus" class="w-3 h-3"></i> Add your own</button>
+              </div>
             </div>
-            <div id="resMeaningsList" class="space-y-1.5"></div>
+            <p class="text-[11px]" style="color: var(--text-muted);">Tick the meanings to keep. Every field is editable — rewrite anything, or paste a definition from Google.</p>
+            <div id="resMeaningsList" class="space-y-2"></div>
           </div>
 
-          <div class="elevated rounded-xl p-3 space-y-1.5 text-xs">
-            <div id="resTip" class="leading-relaxed" style="color: var(--text-secondary);"></div>
-            <div id="resSynonyms" class="flex flex-wrap gap-1 pt-1"></div>
+          <!-- Extras -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label for="editorSynonyms" class="editor-label">Synonyms</label>
+              <input id="editorSynonyms" type="text" class="input-field w-full h-8 px-2.5 rounded-lg text-xs mt-1" placeholder="comma, separated" />
+            </div>
+            <div>
+              <label for="editorAntonyms" class="editor-label">Antonyms</label>
+              <input id="editorAntonyms" type="text" class="input-field w-full h-8 px-2.5 rounded-lg text-xs mt-1" placeholder="comma, separated" />
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between">
+              <label for="editorTip" class="editor-label">Memory tip</label>
+              <button data-ai="mnemonic" class="ai-btn hidden text-[11px] items-center gap-1"><i data-lucide="sparkles" class="w-3 h-3"></i> Write one</button>
+            </div>
+            <textarea id="editorTip" rows="2" class="input-field w-full px-2.5 py-2 rounded-lg text-xs mt-1 resize-y" placeholder="A hook that helps you remember it…"></textarea>
+          </div>
+          <div>
+            <label for="editorNotes" class="editor-label">Personal notes</label>
+            <textarea id="editorNotes" rows="2" class="input-field w-full px-2.5 py-2 rounded-lg text-xs mt-1 resize-y" placeholder="Where you saw it, your own sentence, anything…"></textarea>
           </div>
 
           <div class="space-y-1.5">
-            <div class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Category</div>
+            <div class="editor-label">Categories</div>
             <div id="resCategoryPills" class="flex flex-wrap gap-1.5"></div>
-          </div>
-
-          <div id="manualEditSection" class="hidden elevated rounded-xl p-3 space-y-2.5 border" style="border-color: var(--border-strong);">
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Syllables</label>
-                <input id="manualSyllables" type="text" class="input-field w-full h-8 px-2.5 rounded-lg text-xs font-mono-code mt-1" />
-              </div>
-              <div>
-                <label class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">IPA</label>
-                <input id="manualIpa" type="text" class="input-field w-full h-8 px-2.5 rounded-lg text-xs font-mono-code mt-1" />
-              </div>
-            </div>
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">POS</label>
-                <select id="manualPos" class="input-field w-full h-8 px-2 rounded-lg text-xs mt-1">
-                  <option value="noun">noun</option>
-                  <option value="verb">verb</option>
-                  <option value="adjective">adjective</option>
-                  <option value="adverb">adverb</option>
-                  <option value="phrase">phrase</option>
-                </select>
-              </div>
-              <div class="col-span-2">
-                <label class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Definition</label>
-                <input id="manualDef" type="text" placeholder="Custom definition..." class="input-field w-full h-8 px-2.5 rounded-lg text-xs mt-1" />
-              </div>
-            </div>
-            <div>
-              <label class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Example</label>
-              <input id="manualExample" type="text" placeholder="Example sentence..." class="input-field w-full h-8 px-2.5 rounded-lg text-xs mt-1" />
-            </div>
           </div>
         </div>
       </div>
 
-      <div class="px-4 py-3 border-t flex items-center justify-between gap-2" style="background: var(--bg-elevated); border-color: var(--border);">
-        <span class="text-[11px] hidden sm:inline" style="color: var(--text-muted);"><span class="kbd">↵</span> Save · <span class="kbd">ESC</span> Close</span>
+      <div class="px-4 py-3 border-t flex items-center justify-between gap-2 rounded-b-2xl" style="background: var(--bg-elevated); border-color: var(--border);">
+        <span class="text-[11px] hidden sm:inline" style="color: var(--text-muted);"><span class="kbd">⌘↵</span> Save · <span class="kbd">Esc</span> Close</span>
         <div class="flex items-center gap-2 ml-auto">
+          <button id="deleteFromEditorBtn" class="hidden btn-danger h-8 px-3 rounded-lg text-xs">Delete</button>
           <button id="cancelQuickAddBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs">Cancel</button>
           <button id="saveQuickWordBtn" class="btn-primary h-8 px-4 rounded-lg text-xs font-medium flex items-center gap-1.5 disabled:opacity-40" disabled>
             <i data-lucide="check" class="w-3.5 h-3.5"></i> <span id="saveQuickBtnLabel">Save Word</span>
@@ -793,18 +851,42 @@
     </div>
   </div>
 
-  <!-- PROFILE & LEARNING LOG DRAWER -->
-  <div id="profileDrawer" class="fixed inset-0 z-50 hidden justify-end bg-black/65 backdrop-blur-sm">
-    <div class="w-full max-w-sm h-full flex flex-col justify-between p-5 overflow-y-auto animate-in" style="background: var(--bg-surface); border-left: 1px solid var(--border-strong);">
+  <!-- BULK ADD -->
+  <div id="bulkAddModal" class="overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-6 pt-12 sm:pt-20 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Bulk add words">
+    <div class="dialog-panel w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-medium">Bulk add words</h3>
+          <p class="text-[11px] mt-0.5" style="color: var(--text-muted);">One per line or comma-separated. Each word is looked up and saved automatically.</p>
+        </div>
+        <button id="closeBulkAddBtn" class="p-1 rounded-lg hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <textarea id="bulkAddInput" rows="7" class="input-field w-full p-3 rounded-lg text-xs font-mono-code resize-y" placeholder="ebullient&#10;laconic, quixotic&#10;sonder"></textarea>
+      <div class="flex items-center gap-2">
+        <select id="bulkCategorySelect" class="input-field flex-1 h-8 px-2.5 rounded-lg text-xs" aria-label="Category for new words"></select>
+        <label class="inline-flex items-center gap-2 text-[11px] cursor-pointer shrink-0"><input id="bulkFixSpelling" type="checkbox" class="toggle" checked /> Auto-fix spelling</label>
+      </div>
+      <div id="bulkProgress" class="hidden space-y-2">
+        <div class="w-full h-1 rounded-full overflow-hidden" style="background: var(--bg-hover);"><div id="bulkProgressBar" class="goal-bar h-full rounded-full" style="width:0%"></div></div>
+        <div id="bulkLog" class="max-h-40 overflow-y-auto space-y-1 text-[11px] font-mono-code"></div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="bulkCancelBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs">Close</button>
+        <button id="bulkStartBtn" class="btn-primary h-8 px-4 rounded-lg text-xs font-medium">Look up &amp; add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROFILE DRAWER -->
+  <div id="profileDrawer" class="overlay fixed inset-0 z-50 hidden justify-end">
+    <div class="drawer-panel w-full max-w-sm h-full flex flex-col justify-between p-5 overflow-y-auto">
       <div class="space-y-5">
         <div class="flex items-center justify-between">
           <div>
             <h2 class="text-sm font-medium">Learning Log</h2>
-            <p class="text-[11px]" style="color: var(--text-muted);">Saved locally on this device</p>
+            <p class="text-[11px]" style="color: var(--text-muted);">Your sessions and stats</p>
           </div>
-          <button id="closeProfileDrawerBtn" class="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);">
-            <i data-lucide="x" class="w-4 h-4"></i>
-          </button>
+          <button id="closeProfileDrawerBtn" class="p-1.5 rounded-lg hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
 
         <div class="elevated rounded-xl p-3 flex items-center justify-between gap-2">
@@ -818,7 +900,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
+        <div class="grid grid-cols-3 gap-2.5">
           <div class="elevated rounded-xl p-3">
             <div class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Reviewed</div>
             <div id="profReviewedCount" class="text-xl font-semibold font-mono-code mt-1">0</div>
@@ -827,18 +909,21 @@
             <div class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Quizzes</div>
             <div id="profQuizCount" class="text-xl font-semibold font-mono-code mt-1">0</div>
           </div>
+          <div class="elevated rounded-xl p-3">
+            <div class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Best</div>
+            <div id="profBestStreak" class="text-xl font-semibold font-mono-code mt-1">0d</div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Activity</div>
+          <div id="heatmapDrawer" class="heatmap"></div>
         </div>
 
         <div class="space-y-2">
           <div class="text-[10px] font-mono-code uppercase" style="color: var(--text-muted);">Resume</div>
-          <button id="resumeSavedReviewBtn" class="btn-ghost w-full h-9 px-3 rounded-xl text-xs flex items-center justify-between">
-            <span>Review Cards</span>
-            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-          </button>
-          <button id="resumeSavedQuizBtn" class="btn-ghost w-full h-9 px-3 rounded-xl text-xs flex items-center justify-between">
-            <span>Practice Quiz</span>
-            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-          </button>
+          <button id="resumeSavedReviewBtn" class="btn-ghost w-full h-9 px-3 rounded-xl text-xs flex items-center justify-between"><span>Review Cards</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
+          <button id="resumeSavedQuizBtn" class="btn-ghost w-full h-9 px-3 rounded-xl text-xs flex items-center justify-between"><span>Practice Quiz</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
         </div>
 
         <div class="space-y-2">
@@ -857,9 +942,9 @@
     </div>
   </div>
 
-  <!-- CONFIRMATION MODAL -->
-  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="dialog-panel w-full max-w-sm p-5 space-y-4 animate-in">
+  <!-- CONFIRM -->
+  <div id="confirmModal" class="overlay fixed inset-0 z-[60] hidden items-center justify-center p-4" role="alertdialog" aria-modal="true">
+    <div class="dialog-panel w-full max-w-sm p-5 space-y-4">
       <h3 id="confirmTitle" class="text-sm font-medium">Confirm</h3>
       <p id="confirmMessage" class="text-xs leading-relaxed" style="color: var(--text-secondary);"></p>
       <div class="flex justify-end gap-2">
@@ -869,11 +954,11 @@
     </div>
   </div>
 
-  <!-- RENAME CATEGORY MODAL -->
-  <div id="renameModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="dialog-panel w-full max-w-sm p-5 space-y-4 animate-in">
+  <!-- RENAME CATEGORY -->
+  <div id="renameModal" class="overlay fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div class="dialog-panel w-full max-w-sm p-5 space-y-4">
       <h3 class="text-sm font-medium">Rename Category</h3>
-      <input id="renameCategoryInput" type="text" class="input-field w-full h-9 px-3 rounded-lg text-xs" />
+      <input id="renameCategoryInput" type="text" class="input-field w-full h-9 px-3 rounded-lg text-xs" aria-label="Category name" />
       <div class="flex justify-end gap-2">
         <button id="renameCancelBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs">Cancel</button>
         <button id="renameSaveBtn" class="btn-primary h-8 px-4 rounded-lg text-xs font-medium">Save</button>
@@ -881,42 +966,40 @@
     </div>
   </div>
 
-  <!-- KEYBOARD SHORTCUTS MODAL -->
-  <div id="shortcutsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="dialog-panel w-full max-w-sm p-5 space-y-4 animate-in">
+  <!-- SHORTCUTS -->
+  <div id="shortcutsModal" class="overlay fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div class="dialog-panel w-full max-w-sm p-5 space-y-4">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-medium">Keyboard Shortcuts</h3>
-        <button id="closeShortcutsBtn" class="p-1 rounded-lg hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
+        <button id="closeShortcutsBtn" class="p-1 rounded-lg hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
-      <div class="space-y-2 text-xs">
-        <div class="flex items-center justify-between py-1 border-b" style="border-color: var(--border);"><span style="color: var(--text-secondary);">Quick capture / Focus input</span><span class="kbd">⌘K</span></div>
-        <div class="flex items-center justify-between py-1 border-b" style="border-color: var(--border);"><span style="color: var(--text-secondary);">Instant capture</span><span class="kbd">/</span></div>
-        <div class="flex items-center justify-between py-1 border-b" style="border-color: var(--border);"><span style="color: var(--text-secondary);">Reveal flashcard</span><span class="kbd">Space</span></div>
-        <div class="flex items-center justify-between py-1 border-b" style="border-color: var(--border);"><span style="color: var(--text-secondary);">Listen (Normal → Slow → Normal)</span><span class="kbd">L</span></div>
-        <div class="flex items-center justify-between py-1 border-b" style="border-color: var(--border);"><span style="color: var(--text-secondary);">Rate card (Revisit / Got it)</span><span class="flex gap-1"><span class="kbd">1</span><span class="kbd">2</span></span></div>
-        <div class="flex items-center justify-between py-1 border-b" style="border-color: var(--border);"><span style="color: var(--text-secondary);">Answer quiz option</span><span class="flex gap-1"><span class="kbd">1-4</span><span class="kbd">A-D</span></span></div>
-        <div class="flex items-center justify-between py-1"><span style="color: var(--text-secondary);">Show shortcuts</span><span class="kbd">?</span></div>
+      <div class="shortcut-list space-y-2 text-xs">
+        <div><span>Find / add a word</span><span class="kbd">⌘K</span></div>
+        <div><span>Focus capture box</span><span class="kbd">/</span></div>
+        <div><span>Pick a suggestion</span><span class="flex gap-1"><span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">Tab</span></span></div>
+        <div><span>Save in editor</span><span class="kbd">⌘↵</span></div>
+        <div><span>Flip flashcard</span><span class="kbd">Space</span></div>
+        <div><span>Listen</span><span class="kbd">L</span></div>
+        <div><span>Rate card (Again / Got it)</span><span class="flex gap-1"><span class="kbd">1</span><span class="kbd">2</span></span></div>
+        <div><span>Answer quiz option</span><span class="flex gap-1"><span class="kbd">1-4</span><span class="kbd">A-D</span></span></div>
+        <div><span>Jump to view</span><span class="flex gap-1"><span class="kbd">g</span><span class="kbd">t/v/r/q</span></span></div>
+        <div><span>Show shortcuts</span><span class="kbd">?</span></div>
       </div>
     </div>
   </div>
 
-  <!-- TIMED FEEDBACK & THUMBS-UP POPUP -->
-  <div id="feedbackPopup" class="fixed bottom-20 lg:bottom-5 right-4 z-40 w-[calc(100%-2rem)] max-w-xs hidden animate-in">
-    <div class="dialog-panel p-4 space-y-3">
+  <!-- FEEDBACK -->
+  <div id="feedbackPopup" class="fixed bottom-20 lg:bottom-5 right-4 z-40 w-[calc(100%-2rem)] max-w-xs hidden">
+    <div class="dialog-panel p-4 space-y-3 pop-in">
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-xs font-semibold">Enjoying Lexicon?</h3>
-          <p class="text-[11px] mt-0.5" style="color: var(--text-muted);">Drop a quick thumbs up or suggest an improvement.</p>
+          <p class="text-[11px] mt-0.5" style="color: var(--text-muted);">Drop a thumbs up or suggest an improvement.</p>
         </div>
-        <button id="closeFeedbackBtn" class="p-1 rounded-md hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close feedback">
-          <i data-lucide="x" class="w-3.5 h-3.5"></i>
-        </button>
+        <button id="closeFeedbackBtn" class="p-1 rounded-md hover:bg-[var(--bg-hover)]" style="color: var(--text-muted);" aria-label="Close feedback"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
       </div>
       <button id="popupThumbBtn" type="button" class="w-full h-9 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-2 btn-ghost transition-all">
-        <i data-lucide="thumbs-up" class="w-3.5 h-3.5"></i>
-        <span id="popupThumbLabel">Give a Thumbs Up</span>
+        <i data-lucide="thumbs-up" class="w-3.5 h-3.5"></i><span id="popupThumbLabel">Give a Thumbs Up</span>
       </button>
       <textarea id="feedbackCommentInput" rows="2" placeholder="Want something changed or added? (optional)" class="input-field w-full p-2.5 rounded-lg text-xs resize-none"></textarea>
       <div class="flex items-center justify-end gap-2">
@@ -926,11 +1009,14 @@
     </div>
   </div>
 
-  <!-- TOAST CONTAINER -->
-  <div id="toastContainer" class="fixed bottom-20 lg:bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toastContainer" class="fixed bottom-20 lg:bottom-4 right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none" aria-live="polite"></div>
+  <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
 
-  <script src="./js/dictionary.js"></script>
-  <script src="./js/cloud.js"></script>
-  <script src="./js/app.js"></script>
+  <script defer src="./js/dictionary.js"></script>
+  <script defer src="./js/icons.js"></script>
+  <script defer src="./js/lexapi.js"></script>
+  <script defer src="./js/fx.js"></script>
+  <script defer src="./js/cloud.js"></script>
+  <script defer src="./js/app.js"></script>
 </body>
 </html>
