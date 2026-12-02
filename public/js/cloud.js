@@ -35,6 +35,36 @@ window.LexiconCloud = (function () {
     try { localStorage.setItem('lexicon_local_metrics_v1', JSON.stringify(m)); } catch (_) {}
   }
 
+  const SDK_VERSION = '10.14.1';
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = src;
+      el.async = true;
+      el.onload = resolve;
+      el.onerror = () => reject(new Error('Failed to load ' + src));
+      document.head.appendChild(el);
+    });
+  }
+  let sdkPromise = null;
+  function loadFirebaseSdk() {
+    if (typeof firebase !== 'undefined' && firebase.auth && firebase.firestore) return Promise.resolve();
+    if (!sdkPromise) {
+      const base = `https://www.gstatic.com/firebasejs/${SDK_VERSION}`;
+      sdkPromise = loadScript(`${base}/firebase-app-compat.js`)
+        .then(() => Promise.all([loadScript(`${base}/firebase-auth-compat.js`), loadScript(`${base}/firebase-firestore-compat.js`)]))
+        .catch(err => { sdkPromise = null; throw err; });
+    }
+    return sdkPromise;
+  }
+  function whenIdle() {
+    return new Promise(resolve => {
+      const go = () => ('requestIdleCallback' in window ? requestIdleCallback(resolve, { timeout: 2500 }) : setTimeout(resolve, 600));
+      if (document.readyState === 'complete') go();
+      else window.addEventListener('load', go, { once: true });
+    });
+  }
+
   async function init(callbacks) {
     hooks = callbacks || {};
     const localM = getLocalMetrics();
@@ -50,8 +80,16 @@ window.LexiconCloud = (function () {
 
     if (hooks.onStatsUpdate) hooks.onStatsUpdate(localM);
 
-    // Only initialize Firebase SDK if loaded and running on http(s)
-    if (typeof firebase === 'undefined' || !location.protocol.startsWith('http')) {
+    // Only initialize Firebase on http(s). The SDK (~250 KB) is lazy-loaded after
+    // first paint so it never blocks the app from becoming interactive.
+    if (!location.protocol.startsWith('http')) {
+      if (hooks.onSyncStatus) hooks.onSyncStatus('local');
+      return;
+    }
+    try {
+      await whenIdle();
+      await loadFirebaseSdk();
+    } catch (_) {
       if (hooks.onSyncStatus) hooks.onSyncStatus('local');
       return;
     }
@@ -196,13 +234,16 @@ window.LexiconCloud = (function () {
       try {
         if (hooks.onSyncStatus) hooks.onSyncStatus('syncing');
         const docRef = db.collection('users').doc(currentUser.uid).collection('lexicon').doc('state');
-        // Strip transient or sensitive API key from cloud doc if user prefers, keep all vocab/progress/settings
+        // Never upload the private Gemini API key or transient session state
         const cleanPayload = JSON.parse(JSON.stringify(stateObj));
+        if (cleanPayload.settings) delete cleanPayload.settings.geminiApiKey;
+        // Full overwrite (no merge): a merge would deep-merge maps and keep stale
+        // nested fields — including an API key uploaded by older app versions.
         await docRef.set({
           payload: cleanPayload,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
           email: currentUser.email || ''
-        }, { merge: true });
+        });
         if (hooks.onSyncStatus) hooks.onSyncStatus('synced');
       } catch (_) {
         if (hooks.onSyncStatus) hooks.onSyncStatus('offline');
@@ -213,6 +254,11 @@ window.LexiconCloud = (function () {
   }
 
   async function signInWithGoogle() {
+    if (!initialized && location.protocol.startsWith('http')) {
+      // User clicked before the lazy SDK finished loading: load it now
+      try { await loadFirebaseSdk(); } catch (_) {}
+      for (let i = 0; i < 40 && !initialized; i++) await new Promise(r => setTimeout(r, 100));
+    }
     if (!initialized || !auth) {
       return { ok: false, error: 'Google sign-in is available on the live Firebase site (lexicon-prc.web.app).' };
     }
