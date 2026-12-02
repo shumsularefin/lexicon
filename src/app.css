@@ -212,6 +212,24 @@ button.code-chip:hover { border-color: var(--text-muted); transform: translateY(
 .toggle:checked { background: var(--btn-bg); border-color: var(--btn-bg); }
 .toggle:checked::after { transform: translateX(12px); background: var(--btn-text); }
 
+/* Settings rows: text left, control right */
+.setting-list { border-top: 1px solid var(--border); }
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 0.75rem 0; border-bottom: 1px solid var(--border);
+  transition: opacity 0.2s ease;
+}
+.setting-list > .setting-row:last-child { border-bottom: 0; padding-bottom: 0; }
+label.setting-row, .setting-row > label { cursor: pointer; }
+.setting-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setting-title { font-size: 0.75rem; font-weight: 500; color: var(--text-primary); }
+.setting-hint { font-size: 0.6875rem; line-height: 1.35; color: var(--text-muted); }
+.setting-select { width: 15rem; max-width: 55%; flex-shrink: 0; }
+.setting-row.is-locked { opacity: 0.5; }
+.setting-row.is-locked, .setting-row.is-locked > label { cursor: not-allowed; }
+.toggle:disabled, .setting-select:disabled { cursor: not-allowed; }
+.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* Sidebar morph pill */
 .nav-container { position: relative; }
 .sidebar-morph-pill {

@@ -1791,16 +1791,29 @@
     const key = (state.settings.geminiApiKey || '').trim();
     const list = models || (key ? API.cachedModels(key) : null) || [];
     const current = state.settings.geminiModel || 'auto';
-    sel.innerHTML = `<option value="auto">Auto · fastest available Flash model</option>` +
+    sel.innerHTML = `<option value="auto">Auto · fastest Flash</option>` +
       list.map(m => `<option value="${h(m.id)}">${h(m.label)} (${h(m.id)})</option>`).join('') +
       (current !== 'auto' && !list.some(m => m.id === current) ? `<option value="${h(current)}">${h(current)}</option>` : '');
     sel.value = current;
+  }
+
+  // Gemini-only options stay visibly off and locked until a key is saved.
+  function syncGeminiControls() {
+    const hasKey = !!(state.settings.geminiApiKey || '').trim();
+    document.querySelectorAll('#geminiOptions [data-needs-key]').forEach(row => {
+      row.classList.toggle('is-locked', !hasKey);
+      row.querySelectorAll('input, select').forEach(el => { el.disabled = !hasKey; });
+    });
+    $('useGeminiToggle').checked = hasKey && state.settings.useGemini !== false;
+    const hint = document.querySelector('#geminiOptions [data-key-hint]');
+    if (hint) hint.textContent = hasKey ? 'Falls back to free dictionaries if Gemini is unavailable.' : 'Add and save an API key above to turn this on.';
   }
 
   let geminiHealth = null; // null | {ok:true, model} | {ok:false, message}
   function renderGeminiBadge() {
     const badge = $('geminiStatusBadge');
     badge.classList.remove('is-ok', 'is-bad');
+    syncGeminiControls();
     if (!geminiReady()) { badge.textContent = 'not set'; return; }
     if (!geminiHealth) { badge.textContent = 'saved'; return; }
     if (geminiHealth.ok) { badge.textContent = 'connected'; badge.classList.add('is-ok'); }
