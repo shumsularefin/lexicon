@@ -431,26 +431,37 @@
               </div>
               <div id="geminiTestResult" class="text-[11px] font-mono-code min-h-[1rem]" style="color: var(--text-muted);"></div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label for="geminiModelSelect" class="text-xs" style="color: var(--text-secondary);">Model</label>
-                <select id="geminiModelSelect" class="input-field w-full h-9 px-3 rounded-lg text-xs">
-                  <option value="auto">Auto · fastest available Flash model</option>
+            <div id="geminiOptions" class="setting-list">
+              <label class="setting-row" data-needs-key>
+                <span class="setting-text">
+                  <span class="setting-title">Use Gemini first for lookups</span>
+                  <span class="setting-hint" data-key-hint>Falls back to free dictionaries if Gemini is unavailable.</span>
+                </span>
+                <input id="useGeminiToggle" type="checkbox" class="toggle" checked />
+              </label>
+              <div class="setting-row" data-needs-key>
+                <label for="geminiModelSelect" class="setting-text">
+                  <span class="setting-title">Model</span>
+                  <span class="setting-hint">Auto picks the fastest Flash model your key can use.</span>
+                </label>
+                <select id="geminiModelSelect" class="input-field setting-select h-9 px-3 rounded-lg text-xs">
+                  <option value="auto">Auto · fastest Flash</option>
                 </select>
               </div>
-              <div class="space-y-2 pt-5">
-                <label class="flex items-center gap-2 text-xs cursor-pointer">
-                  <input id="useGeminiToggle" type="checkbox" class="toggle" checked />
-                  <span>Use Gemini first for lookups</span>
-                </label>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 pt-1 border-t" style="border-color: var(--border);">
-              <label class="inline-flex items-center gap-2 text-xs cursor-pointer pt-3">
+              <label class="setting-row">
+                <span class="setting-text">
+                  <span class="setting-title">Offline mode</span>
+                  <span class="setting-hint">Use only the built-in lexicon, no network lookups.</span>
+                </span>
                 <input id="simulateOfflineToggle" type="checkbox" class="toggle" />
-                <span>Offline mode (use only the built-in lexicon)</span>
               </label>
-              <button id="clearLookupCacheBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs ml-auto mt-3">Clear lookup cache</button>
+              <div class="setting-row">
+                <span class="setting-text">
+                  <span class="setting-title">Lookup cache</span>
+                  <span class="setting-hint">Saved results, so the same word never uses Gemini quota twice.</span>
+                </span>
+                <button id="clearLookupCacheBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs shrink-0">Clear cache</button>
+              </div>
             </div>
           </div>
 

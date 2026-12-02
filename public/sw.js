@@ -1,6 +1,6 @@
 // Lexicon service worker — app shell is network-first for HTML (fresh deploys
 // show up immediately) and stale-while-revalidate for static assets.
-const CACHE_NAME = 'lexicon-v6';
+const CACHE_NAME = 'lexicon-v7';
 const ASSETS = [
   '/',
   '/index.html',
