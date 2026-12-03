@@ -616,3 +616,12 @@ html.no-motion *, html.no-motion *::before, html.no-motion *::after {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Gemini's late answer replacing a dictionary result */
+.ai-upgraded { animation: aiUpgrade 0.9s ease; border-radius: 0.75rem; }
+@keyframes aiUpgrade {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+html.no-motion .ai-upgraded { animation: none; }

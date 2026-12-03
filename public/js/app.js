@@ -724,7 +724,8 @@
 
     const result = await API.enrich(word, state.settings, {
       source, libraryWords: libraryWords(), autocorrect: extra.autocorrect,
-      onStatus: msg => { if (seq === inline.lookupSeq) $('inlineStatusText').textContent = msg; }
+      onStatus: msg => { if (seq === inline.lookupSeq && inline.loading) $('inlineStatusText').textContent = msg; },
+      onUpgrade: ai => applyInlineUpgrade(seq, ai)
     });
     if (seq !== inline.lookupSeq) return;
     inline.loading = false;
@@ -739,10 +740,55 @@
     inline.firstRender = true;
 
     $('inlineSkeleton').classList.add('hidden');
-    $('inlineStatusText').textContent = result.notFound ? 'No definition found' : (result.fromCache ? 'Ready · from cache · ↵ to save' : 'Ready · ↵ to save');
-    $('inlineSourceTag').textContent = result.source;
+    inline.touched = false;
+    inline.aiReady = null;
+    $('inlineStatusText').textContent = inlineStatus(result);
+    $('inlineSourceTag').textContent = sourceLabel(result);
     renderInlineEnrichResult();
     $('inlineResultBody').classList.remove('hidden');
+    setInlineAction();
+  }
+
+  function sourceLabel(r) {
+    return r.ms && !r.fromCache && !r.notFound ? `${r.source} · ${(r.ms / 1000).toFixed(1)}s` : r.source;
+  }
+  function inlineStatus(r) {
+    if (r.notFound) return r.aiPending ? 'Not in free dictionaries · ✨ asking Gemini…' : 'No definition found';
+    return `Ready${r.fromCache ? ' · from cache' : ''}${r.aiPending ? ' · ✨ Gemini refining…' : ''} · ↵ to save`;
+  }
+
+  // Gemini answered after the dictionary result was already shown.
+  function applyInlineUpgrade(seq, ai) {
+    if (seq !== inline.lookupSeq || !inline.result) return;
+    if (!ai) {
+      inline.result.aiPending = false;
+      $('inlineStatusText').textContent = inlineStatus(inline.result);
+      renderInlineEnrichResult();
+      return;
+    }
+    if (inline.touched && !inline.result.notFound) {
+      // Don't yank the list away from someone mid-choice: offer it instead.
+      inline.aiReady = ai;
+      inline.result.aiPending = false;
+      $('inlineStatusText').textContent = inlineStatus(inline.result);
+      renderInlineEnrichResult();
+      return;
+    }
+    useInlineResult(ai, true);
+  }
+
+  function useInlineResult(ai, animate) {
+    if (ai.correctedFrom) $('inlineWordInput').value = ai.word;
+    inline.result = ai;
+    inline.aiReady = null;
+    inline.touched = false;
+    inline.selected = new Set(ai.meanings.length ? [0] : []);
+    if (!findWord(ai.word) && state.categories.includes(ai.category)) inline.category = ai.category;
+    inline.firstRender = true;
+    $('inlineStatusText').textContent = `Ready · ✨ upgraded by Gemini · ↵ to save`;
+    $('inlineSourceTag').textContent = sourceLabel(ai);
+    renderInlineEnrichResult();
+    if (animate) FX.replayClass($('inlineResultBody'), 'ai-upgraded');
     setInlineAction();
   }
 
@@ -762,10 +808,11 @@
     const notice = $('inlineNotice');
     const notes = [];
     if (res.correctedFrom) notes.push(`Showing results for <strong>${h(res.word)}</strong>. <button type="button" data-search-instead="${h(res.correctedFrom)}" class="underline decoration-dotted">Search instead for "${h(res.correctedFrom)}"</button>`);
+    if (inline.aiReady) notes.push(`✨ Gemini's definitions are ready. <button type="button" data-use-ai class="underline decoration-dotted">Show them</button>`);
     if (res.notices && res.notices.length && (res.sourceId !== 'gemini' || res.notFound)) notes.push(...res.notices.filter(n => /Gemini|key|quota/i.test(n) || res.notFound).map(h));
     notice.innerHTML = notes.join('<br />');
     notice.classList.toggle('hidden', !notes.length);
-    notice.classList.toggle('is-warn', notes.some(n => /Gemini|quota|key/i.test(n)));
+    notice.classList.toggle('is-warn', notes.some(n => /quota|key|not available|too long|unavailable|rejected|denied/i.test(n)));
     if (res.correctedFrom && res.didYouMean && res.didYouMean.length) dym.innerHTML = didYouMeanHtml(res.didYouMean).replace('Did you mean', 'Or did you mean');
 
     const list = $('inlineMeaningsList');
@@ -1045,6 +1092,30 @@
     }).join('') + `<input id="editorNewCategory" type="text" placeholder="+ new category" class="input-field h-[22px] px-2 rounded-md text-[11px] w-28" aria-label="New category" />`;
   }
 
+  function applyEditorUpgrade(seq, ai) {
+    if (seq !== editorSeq || !draft) return;
+    if (!ai) { $('enrichStatusText').textContent = $('enrichStatusText').textContent.replace(' · ✨ Gemini refining…', ''); return; }
+    if (draft.lookedUp && draft.lookedUp !== ai.word.toLowerCase() && !ai.correctedFrom) return;
+    readEditorFieldsIntoDraft();
+    const defs = new Set(draft.meanings.map(m => m.def.trim().toLowerCase()));
+    if (ai.meanings.length) draft.meanings = draft.meanings.filter(m => !(m.origin === 'Yours' && !m.def.trim()));
+    const mine = m => m.origin === 'Yours' || m.origin === 'Saved';
+    const anyOn = draft.meanings.some(m => m.on && mine(m));
+    const fresh = ai.meanings.filter(m => !defs.has(m.def.trim().toLowerCase()));
+    // Nothing written or saved by the user is ticked: lead with Gemini's wording.
+    if (!anyOn) draft.meanings.forEach(m => { if (!mine(m)) m.on = false; });
+    draft.meanings = [...fresh.map((m, i) => ({ ...m, on: !anyOn && i === 0, origin: ai.source })), ...draft.meanings];
+    draft.syllables = draft.syllables || ai.syllables;
+    draft.ipa = draft.ipa || ai.ipa;
+    draft.synonyms = Array.from(new Set([...(ai.synonyms || []), ...draft.synonyms])).slice(0, 8);
+    draft.antonyms = Array.from(new Set([...(ai.antonyms || []), ...draft.antonyms])).slice(0, 6);
+    if (!draft.tip) draft.tip = ai.tip;
+    draft.sourceId = 'gemini';
+    renderEditor();
+    $('enrichStatusText').textContent = `✨ Gemini added ${fresh.length} meaning${fresh.length === 1 ? '' : 's'} · ${(ai.ms / 1000).toFixed(1)}s`;
+    FX.replayClass($('resMeaningsList'), 'ai-upgraded');
+  }
+
   async function editorLookup(source = 'auto', extra = {}) {
     const input = $('quickWordInput');
     const word = input.value.trim();
@@ -1062,7 +1133,8 @@
 
     const r = await API.enrich(word, state.settings, {
       source, libraryWords: libraryWords(), autocorrect: source === 'auto' ? extra.autocorrect : false,
-      onStatus: msg => { if (seq === editorSeq) $('enrichStatusText').textContent = msg; }
+      onStatus: msg => { if (seq === editorSeq && editorBusy) $('enrichStatusText').textContent = msg; },
+      onUpgrade: ai => applyEditorUpgrade(seq, ai)
     });
     if (seq !== editorSeq || !draft) return;
     editorBusy = false;
@@ -1098,7 +1170,7 @@
     draft.lookedUp = r.word.toLowerCase();
     draft.sourceId = r.notFound ? draft.sourceId : r.sourceId;
 
-    $('enrichStatusText').textContent = r.notFound ? `No definition found for "${word}"` : `Loaded from ${r.source}${r.fromCache ? ' · cached' : ''}`;
+    $('enrichStatusText').textContent = (r.notFound ? `No definition found for "${word}"` : `Loaded from ${r.source}${r.fromCache ? ' · cached' : (r.ms ? ` · ${(r.ms / 1000).toFixed(1)}s` : '')}`) + (r.aiPending ? ' · ✨ Gemini refining…' : '');
     $('enrichSourceBadge').textContent = r.notFound ? 'write your own ↓' : `${r.meanings.length} meaning${r.meanings.length === 1 ? '' : 's'}`;
 
     const dym = $('editorDidYouMean');
@@ -1837,7 +1909,7 @@
       const r = await API.testGemini(state.settings);
       geminiHealth = { ok: true, model: r.model };
       populateModelSelect(r.models);
-      out.textContent = `✓ Connected · ${r.model} · ${r.models.length} models available`;
+      out.textContent = `✓ Connected · ${r.model} · answered in ${(r.ms / 1000).toFixed(1)}s` + (r.chosen ? '' : ` · fastest of ${r.verified.length} working model${r.verified.length === 1 ? '' : 's'}`);
       out.style.color = 'var(--success)';
       showToast('Gemini connected.', 'success');
     } catch (e) {
@@ -2073,10 +2145,12 @@
       if (pick) {
         const i = Number(pick.dataset.imidx);
         inline.selected.has(i) ? inline.selected.delete(i) : inline.selected.add(i);
+        inline.touched = true;
         renderInlineEnrichResult();
         setInlineAction();
         return;
       }
+      if (e.target.closest('[data-use-ai]') && inline.aiReady) { useInlineResult(inline.aiReady, true); return; }
       const cat = e.target.closest('[data-icat]');
       if (cat) { inline.category = cat.dataset.icat; renderInlineEnrichResult(); return; }
       const dym = e.target.closest('[data-dym]');
