@@ -12,7 +12,7 @@ window.LexiconAPI = (function () {
   const CACHE_KEY = 'lexicon_lookup_cache_v3';
   const MODELS_KEY = 'lexicon_gemini_models_v1';
   const CACHE_LIMIT = 250;
-  const STATIC_MODEL_CHAIN = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+  const GEMINI_GRACE_MS = 1500; // wait this long for Gemini before showing a dictionary result
 
   const SOURCES = {
     gemini: 'Gemini AI',
@@ -306,7 +306,7 @@ window.LexiconAPI = (function () {
     constructor(code, message, status) { super(message); this.code = code; this.status = status; }
   }
 
-  function describeGeminiError(status, body) {
+  function describeGeminiError(status, body, model) {
     const msg = body?.error?.message || '';
     const reason = (body?.error?.details || []).map(d => d.reason).filter(Boolean).join(',');
     if (status === 400 && /api key not valid|API_KEY_INVALID/i.test(msg + reason)) return new GeminiError('invalid-key', 'Gemini rejected this API key — re-copy it from Google AI Studio (Settings → Gemini AI).', status);
@@ -315,24 +315,54 @@ window.LexiconAPI = (function () {
       return new GeminiError('forbidden', 'Gemini denied access for this key (' + (msg || 'permission denied') + ').', status);
     }
     if (status === 429) return new GeminiError('quota', 'Gemini rate limit / free quota reached — wait a minute or switch to a lighter model.', status);
-    if (status === 404) return new GeminiError('model', 'Gemini model not available for this key.', status);
+    if (status === 404) return new GeminiError('model', `Gemini model ${model ? '"' + model + '" ' : ''}is not available for this key. Pick "Auto" in Settings → Gemini AI.`, status);
     if (status >= 500) return new GeminiError('server', 'Gemini is temporarily unavailable (' + status + ').', status);
     return new GeminiError('unknown', msg || ('Gemini error ' + status), status);
   }
 
+  // ---- Model selection --------------------------------------------------
+  // Google retires model IDs for new keys over time, so nothing is hard-coded:
+  // list the models this key can use, probe the likely-fast ones in parallel,
+  // and remember the ones that answered, fastest first.
+  const PROBE_KEY = 'lexicon_gemini_probe_v2';
+  const TCFG_KEY = 'lexicon_gemini_tcfg_v1';
+  const PROBE_TTL = 1000 * 60 * 60 * 24 * 3;
+  const isProModel = id => /(^|-)pro(-|$)/.test(id);
+
   function modelPriority(name) {
-    // Prefer fast, stable "flash" models; newest version first
-    const n = name.toLowerCase();
-    if (/(image|tts|audio|live|embedding|aqa|learnlm|gemma|imagen|veo|robotics|computer-use|native)/.test(n)) return -1;
+    const n = name.toLowerCase().replace(/^models\//, '');
+    if (!/^gemini-/.test(n)) return -1;
+    if (/(image|tts|audio|live|embedding|aqa|learnlm|gemma|imagen|veo|robotics|computer-use|native|deep-research|search)/.test(n)) return -1;
     let score = 0;
     if (/flash/.test(n)) score += 50;
-    if (/pro/.test(n)) score += 20;
-    if (/lite/.test(n)) score -= 8;
-    if (/(preview|exp|experimental)/.test(n)) score -= 15;
-    if (/latest/.test(n)) score += 3;
+    else if (/pro/.test(n)) score += 10;
+    else score += 20;
+    if (/lite/.test(n)) score += 4;           // lite models answer fastest
+    if (/latest/.test(n)) score += 2;
+    if (/(preview|exp|experimental)/.test(n)) score -= 12;
     const v = n.match(/gemini-(\d+(?:\.\d+)?)/);
-    if (v) score += parseFloat(v[1]) * 10;
+    if (v) score += parseFloat(v[1]) * 4;
     return score;
+  }
+
+  // Thinking makes answers slow. Use the lowest setting each model accepts:
+  // budget 0 on 2.5 Flash, "minimal" / "low" level on Gemini 3 and newer.
+  function thinkingOptions(model) {
+    const n = model.toLowerCase();
+    if (/gemini-(1\.|2\.0)/.test(n)) return [null];
+    if (/gemini-2\.5/.test(n)) return isProModel(n) ? [{ thinkingBudget: 128 }, null] : [{ thinkingBudget: 0 }, null];
+    return [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, null];
+  }
+  let thinkMem = null;
+  function thinkStore() {
+    if (!thinkMem) { try { thinkMem = JSON.parse(localStorage.getItem(TCFG_KEY) || '{}'); } catch (_) { thinkMem = {}; } }
+    return thinkMem;
+  }
+  function rememberThinking(model, i) {
+    const t = thinkStore();
+    if (t[model] === i) return;
+    t[model] = i;
+    try { localStorage.setItem(TCFG_KEY, JSON.stringify(t)); } catch (_) {}
   }
 
   async function listGeminiModels(apiKey) {
@@ -355,68 +385,126 @@ window.LexiconAPI = (function () {
     return null;
   }
 
-  function modelChain(settings) {
-    const key = settings.geminiApiKey.trim();
-    const chosen = settings.geminiModel && settings.geminiModel !== 'auto' ? [settings.geminiModel] : [];
-    const discovered = (cachedModels(key) || []).map(m => m.id).slice(0, 4);
-    return [...new Set([...chosen, ...discovered, ...STATIC_MODEL_CHAIN])];
+  function readProbe(key) {
+    try {
+      const p = JSON.parse(localStorage.getItem(PROBE_KEY) || 'null');
+      if (p && p.keyTail === key.slice(-6) && Array.isArray(p.verified)) return p;
+    } catch (_) {}
+    return null;
+  }
+  function writeProbe(key, p) { try { localStorage.setItem(PROBE_KEY, JSON.stringify({ ...p, keyTail: key.slice(-6) })); } catch (_) {} }
+  function dropModel(key, model) {
+    const p = readProbe(key);
+    if (p) { p.verified = p.verified.filter(v => v.id !== model); writeProbe(key, p); }
   }
 
-  async function geminiGenerate(settings, prompt, { json = true, schema = null, timeoutMs = 20000 } = {}) {
-    const key = (settings.geminiApiKey || '').trim();
-    if (!key) throw new GeminiError('no-key', 'No Gemini API key set.');
-    let lastErr = null;
-    for (const model of modelChain(settings)) {
-      const generationConfig = { temperature: 0.3, maxOutputTokens: 2048 };
+  const THINK_ERR = /thinking|budget|level|not supported|unknown name|invalid json payload|cannot find field/i;
+  // One generateContent call; steps down thinking settings the model rejects.
+  async function callModel(key, model, prompt, { json, schema, timeoutMs, maxTokens }) {
+    const opts = thinkingOptions(model);
+    const known = thinkStore()[model];
+    let last = null;
+    for (let i = Number.isInteger(known) && known < opts.length ? known : 0; i < opts.length; i++) {
+      const generationConfig = { temperature: 0.3, maxOutputTokens: maxTokens };
       if (json) generationConfig.responseMimeType = 'application/json';
       if (json && schema) generationConfig.responseSchema = schema;
-      if (/2\.5-flash/.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 }; // fast, no hidden reasoning tokens
-      let r;
-      try {
-        r = await fetchJSON(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig })
-        }, timeoutMs);
-      } catch (e) {
-        lastErr = new GeminiError('timeout', 'Gemini took too long to respond.');
-        continue;
+      if (opts[i]) generationConfig.thinkingConfig = opts[i];
+      const r = await fetchJSON(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig })
+      }, timeoutMs);
+      const msg = r.body?.error?.message || '';
+      if (r.status === 400 && opts[i] && THINK_ERR.test(msg) && !/api key/i.test(msg)) { last = r; continue; }
+      if (r.ok) rememberThinking(model, i);
+      return r;
+    }
+    return last;
+  }
+
+  let probing = null;
+  async function probeModels(key, { force = false } = {}) {
+    const cached = readProbe(key);
+    if (!force && cached && cached.verified.length && Date.now() - cached.t < PROBE_TTL) return cached;
+    if (probing && probing.key === key) return probing.promise;
+    const run = (async () => {
+      const models = await listGeminiModels(key);
+      const candidates = models.filter(m => !isProModel(m.id)).slice(0, 5);
+      if (!candidates.length) throw new GeminiError('model', 'This key has no Gemini Flash models available.');
+      const results = await Promise.all(candidates.map(async m => {
+        const t0 = Date.now();
+        try {
+          const r = await callModel(key, m.id, 'Reply with the single word: ok', { json: false, timeoutMs: 12000, maxTokens: 64 });
+          if (r && r.ok) return { id: m.id, label: m.label, ms: Date.now() - t0 };
+          return { id: m.id, error: describeGeminiError(r ? r.status : 0, r && r.body, m.id) };
+        } catch (_) {
+          return { id: m.id, error: new GeminiError('timeout', `${m.id} took too long to respond.`) };
+        }
+      }));
+      const verified = results.filter(x => x.ms != null).sort((a, b) => a.ms - b.ms);
+      const store = { t: Date.now(), verified, tried: results.length };
+      writeProbe(key, store);
+      if (!verified.length) {
+        const errs = results.map(x => x.error).filter(Boolean);
+        throw errs.find(e => ['invalid-key', 'restricted', 'forbidden', 'quota'].includes(e.code)) || errs[0] || new GeminiError('model', 'No Gemini model answered for this key.');
       }
-      if (!r.ok) {
-        const err = describeGeminiError(r.status, r.body);
-        // Model issues -> try the next model; key/quota issues -> stop immediately
-        if (err.code === 'model' || (r.status === 400 && /thinking|schema|responseSchema|not supported/i.test(r.body?.error?.message || ''))) {
-          lastErr = err;
-          if (r.status === 400 && generationConfig.thinkingConfig) {
-            // retry same model without thinking config
-            delete generationConfig.thinkingConfig;
-            const retry = await fetchJSON(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-              body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig })
-            }, timeoutMs).catch(() => null);
-            if (retry && retry.ok) { r = retry; } else continue;
-          } else continue;
-        } else if (err.code === 'server' || err.code === 'quota') {
-          lastErr = err;
-          continue; // a different model may have separate quota / capacity
-        } else {
+      return store;
+    })();
+    probing = { key, promise: run.finally(() => { probing = null; }) };
+    return probing.promise;
+  }
+
+  async function modelChain(settings) {
+    const key = settings.geminiApiKey.trim();
+    if (settings.geminiModel && settings.geminiModel !== 'auto') return [settings.geminiModel];
+    let store = readProbe(key);
+    if (!store || !store.verified.length) store = await probeModels(key);
+    else if (Date.now() - store.t > PROBE_TTL) probeModels(key, { force: true }).catch(() => {});
+    return store.verified.slice(0, 2).map(v => v.id);
+  }
+
+  async function geminiGenerate(settings, prompt, { json = true, schema = null, timeoutMs = 10000, budgetMs = 15000, maxTokens = 1024 } = {}) {
+    const key = (settings.geminiApiKey || '').trim();
+    if (!key) throw new GeminiError('no-key', 'No Gemini API key set.');
+    const deadline = Date.now() + budgetMs;
+    const auto = !settings.geminiModel || settings.geminiModel === 'auto';
+    let lastErr = null;
+    for (let round = 0; round < 2; round++) {
+      const chain = await modelChain(settings);
+      let modelGone = false;
+      for (const model of chain) {
+        const left = deadline - Date.now();
+        if (left < 1500) { lastErr = lastErr || new GeminiError('timeout', 'Gemini took too long to respond.'); break; }
+        let r;
+        try {
+          r = await callModel(key, model, prompt, { json, schema, timeoutMs: Math.min(timeoutMs, left), maxTokens });
+        } catch (_) {
+          lastErr = new GeminiError('timeout', `Gemini (${model}) took too long to respond.`);
+          continue;
+        }
+        if (!r.ok) {
+          const err = describeGeminiError(r.status, r.body, model);
+          if (err.code === 'model') { dropModel(key, model); modelGone = true; lastErr = err; continue; }
+          if (err.code === 'server' || err.code === 'quota') { lastErr = err; continue; }
           throw err;
         }
+        const parts = r.body?.candidates?.[0]?.content?.parts || [];
+        const text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim();
+        if (!text) {
+          lastErr = new GeminiError('empty', r.body?.promptFeedback?.blockReason ? 'Gemini blocked this request.' : 'Gemini returned an empty answer.');
+          continue;
+        }
+        if (!json) return { text, model };
+        try {
+          return { data: JSON.parse(text.replace(/^```(?:json)?|```$/g, '').trim()), model };
+        } catch (_) {
+          lastErr = new GeminiError('parse', 'Gemini returned malformed JSON.');
+          continue;
+        }
       }
-      const parts = r.body?.candidates?.[0]?.content?.parts || [];
-      const text = parts.filter(p => !p.thought).map(p => p.text || '').join('').trim();
-      if (!text) {
-        lastErr = new GeminiError('empty', r.body?.promptFeedback?.blockReason ? 'Gemini blocked this request.' : 'Gemini returned an empty answer.');
-        continue;
-      }
-      if (!json) return { text, model };
-      try {
-        return { data: JSON.parse(text.replace(/^```(?:json)?|```$/g, '').trim()), model };
-      } catch (_) {
-        lastErr = new GeminiError('parse', 'Gemini returned malformed JSON.');
-        continue;
-      }
+      // A model disappeared: re-check which models the key has, once.
+      if (!(modelGone && auto && deadline - Date.now() > 3000)) break;
+      await probeModels(key, { force: true }).catch(e => { lastErr = e; });
     }
     throw lastErr || new GeminiError('unknown', 'Gemini request failed.');
   }
@@ -480,15 +568,18 @@ The user typed: "${word.replace(/"/g, "'")}".
       mnemonic: `Give ONE short, vivid memory trick (under 30 words) to remember the meaning of the English word "${w}"${payload.def ? ` (meaning: ${payload.def})` : ''}. Return only the tip.`,
       define: `Give one clear learner-friendly definition (under 25 words) of the English word "${w}"${payload.pos ? ` as a ${payload.pos}` : ''}. Return only the definition.`
     };
-    const { text } = await geminiGenerate(settings, prompts[kind] || prompts.define, { json: false, timeoutMs: 15000 });
+    const { text } = await geminiGenerate(settings, prompts[kind] || prompts.define, { json: false, timeoutMs: 10000, budgetMs: 14000, maxTokens: 256 });
     return text.replace(/^["“]|["”]$/g, '').trim();
   }
 
   async function testGemini(settings) {
     const key = (settings.geminiApiKey || '').trim();
-    const models = await listGeminiModels(key);
-    const { text, model } = await geminiGenerate({ ...settings, geminiApiKey: key }, 'Reply with the single word: ready', { json: false, timeoutMs: 15000 });
-    return { models, model, reply: text };
+    const store = await probeModels(key, { force: true });
+    const models = cachedModels(key) || [];
+    const chosen = settings.geminiModel && settings.geminiModel !== 'auto' ? settings.geminiModel : null;
+    const t0 = Date.now();
+    const { text, model } = await geminiGenerate({ ...settings, geminiApiKey: key }, 'Reply with the single word: ready', { json: false, timeoutMs: 12000, maxTokens: 64 });
+    return { models, model, ms: Date.now() - t0, chosen, verified: store.verified, tried: store.tried, reply: text };
   }
 
   // -------------------------------------------------------------------------
@@ -507,40 +598,74 @@ The user typed: "${word.replace(/"/g, "'")}".
     const online = isOnline(settings);
     const notices = [];
     const hasKey = (settings.geminiApiKey || '').trim().length > 10;
+    const useAI = source === 'auto' && online && hasKey && settings.useGemini !== false;
 
     let order;
     if (source !== 'auto') order = [source];
     else if (!online) order = ['offline'];
-    else order = [...(hasKey && settings.useGemini !== false ? ['gemini'] : []), 'dictionary', 'wiktionary', 'wordnet', 'offline'];
+    else order = [...(useAI ? ['gemini'] : []), 'dictionary', 'wiktionary', 'wordnet', 'offline'];
 
     const spellPromise = online && !/\s/.test(word)
       ? spellCheck(word, { settings, libraryWords: opts.libraryWords }).catch(() => null)
       : Promise.resolve(null);
 
-    let result = null;
-    for (const id of order) {
-      if (id === 'offline') { result = fromOffline(word); if (result) break; continue; }
-      if (!online) { notices.push(`${SOURCES[id]} needs an internet connection.`); continue; }
-      if (id === 'gemini' && !hasKey) { notices.push('Add a Gemini API key in Settings to use AI definitions.'); continue; }
+    async function tryProvider(id) {
+      if (id === 'offline') return fromOffline(word);
+      if (!online) { notices.push(`${SOURCES[id]} needs an internet connection.`); return null; }
+      if (id === 'gemini' && !hasKey) { notices.push('Add a Gemini API key in Settings to use AI definitions.'); return null; }
       const cacheKey = `${id}:${word.toLowerCase()}`;
       const cached = !opts.noCache && cacheGet(cacheKey);
-      if (cached) { result = cached; result.fromCache = true; break; }
+      if (cached) { cached.fromCache = true; return cached; }
       try {
         if (opts.onStatus) opts.onStatus(`Asking ${SOURCES[id]}…`);
-        result = await PROVIDERS[id](word, settings);
-        if (result) { cacheSet(cacheKey, result); break; }
+        const t0 = Date.now();
+        const r = await PROVIDERS[id](word, settings);
+        if (r) { r.ms = Date.now() - t0; cacheSet(cacheKey, r); return r; }
         notices.push(`${SOURCES[id]}: no entry found.`);
       } catch (e) {
         notices.push(e instanceof GeminiError ? e.message : `${SOURCES[id]} unavailable.`);
       }
+      return null;
+    }
+    async function tryChain(ids) {
+      for (const id of ids) { const r = await tryProvider(id); if (r) return r; }
+      return null;
+    }
+
+    let result = null;
+    let pendingAI = null;
+    if (useAI) {
+      // Run Gemini and the free dictionaries side by side. Gemini wins if it
+      // answers within the grace period; otherwise show the dictionary result
+      // now and hand Gemini's answer to opts.onUpgrade when it arrives.
+      const gp = tryProvider('gemini');
+      let gDone = false;
+      gp.then(() => { gDone = true; });
+      const quick = await Promise.race([gp, new Promise(r => setTimeout(() => r(undefined), GEMINI_GRACE_MS))]);
+      if (quick) result = quick;
+      else {
+        const rest = await tryChain(order.filter(id => id !== 'gemini'));
+        const ai = gDone ? await gp : null;
+        if (ai) result = ai;
+        else if (rest) { result = rest; if (!gDone) pendingAI = gp; }
+        else result = await gp;
+      }
+    } else {
+      result = await tryChain(order);
     }
 
     const spell = await spellPromise;
+    const dymFor = r => spell && (r.notFound || spell.likelyMisspelled) ? spell.suggestions.filter(s => s.toLowerCase() !== r.word.toLowerCase()).slice(0, 4) : [];
 
     // Google-style autocorrect: "Showing results for separate (searched: seperate)"
     if (opts.autocorrect !== false && spell && spell.likelyMisspelled && spell.suggestions[0] &&
         !(result && result.correctedFrom) && !(result && result.sourceId === 'gemini' && !result.notFound)) {
-      const better = await enrich(spell.suggestions[0], settings, { ...opts, autocorrect: false });
+      let better = null;
+      const passUpgrade = opts.onUpgrade && (ai => {
+        if (ai && better) { ai.correctedFrom = word; ai.didYouMean = better.didYouMean; }
+        opts.onUpgrade(ai);
+      });
+      better = await enrich(spell.suggestions[0], settings, { ...opts, autocorrect: false, onUpgrade: passUpgrade });
       if (!better.notFound) {
         better.correctedFrom = word;
         better.didYouMean = spell.suggestions.filter(s => s.toLowerCase() !== better.word.toLowerCase()).slice(0, 3);
@@ -556,7 +681,16 @@ The user typed: "${word.replace(/"/g, "'")}".
       result.tip = '';
     }
     result.notices = notices;
-    result.didYouMean = spell && (result.notFound || spell.likelyMisspelled) ? spell.suggestions.filter(s => s.toLowerCase() !== result.word.toLowerCase()).slice(0, 4) : [];
+    result.didYouMean = dymFor(result);
+
+    if (pendingAI) {
+      result.aiPending = true;
+      pendingAI.then(ai => {
+        result.aiPending = false;
+        if (ai) { ai.notices = notices.filter(n => !/^Gemini/.test(n)); ai.didYouMean = dymFor(ai); }
+        if (opts.onUpgrade) opts.onUpgrade(ai || null, notices);
+      });
+    }
     return result;
   }
 
