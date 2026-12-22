@@ -7,6 +7,8 @@
 
   const { OFFLINE_DICTIONARY, syllabifyWord, estimateIpa } = window.LexiconDictionary;
   const API = window.LexiconAPI;
+  const SRS = window.LexiconSRS;
+  const PACKS = window.LexiconPacks;
   const FX = window.LexiconFX;
   const Icons = window.LexiconIcons;
   const STORAGE_KEY = 'lexicon_studio_state_v1';
@@ -33,53 +35,27 @@
   function googleDefineUrl(word) { return `https://www.google.com/search?q=${encodeURIComponent('define ' + word)}`; }
   function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
-  function isWordDue(w) { return !(w.nextReviewDate && w.nextReviewDate > todayISO()); }
-  function scheduleNextReview(word, gotIt) {
-    const intervals = [1, 3, 7, 21];
-    if (gotIt) {
-      word.mastery = Math.min(3, (word.mastery || 0) + 1);
-      word.nextReviewDate = futureDateISO(intervals[word.mastery] || 7);
-    } else {
-      word.mastery = Math.max(1, (word.mastery || 1) - 1);
-      word.nextReviewDate = todayISO();
-    }
-    word.reviews = (word.reviews || 0) + 1;
-    word.lastReviewed = todayISO();
+  // Due = seen before and ready to be refreshed. Brand-new words are not "due".
+  function isWordDue(w) { return !SRS.isNew(w) && SRS.isDue(w, todayISO()); }
+  function gradeWord(word, grade, opts) {
+    SRS.review(word, grade, todayISO(), opts);
     word.updatedAt = Date.now();
   }
+  function dayCount(n) { return n >= 60 ? `${Math.round(n / 30)} months` : n === 1 ? '1 day' : `${n} days`; }
+  function plural(n, one, many) { return `${n} ${n === 1 ? one : many || one + 's'}`; }
 
   // =========================================================================
   // 2. STATE & PERSISTENCE
   // =========================================================================
+  const STARTER_KEYS = ['ephemeral', 'lucid', 'pragmatic', 'serendipity', 'sanguine', 'nuance', 'perspicacious', 'ubiquitous', 'resilient', 'juxtapose'];
   function buildStarterWords() {
-    const starterKeys = [
-      { k: 'ephemeral', daysAgo: 0, mastery: 1, reviews: 1 },
-      { k: 'lucid', daysAgo: 0, mastery: 2, reviews: 3 },
-      { k: 'pragmatic', daysAgo: 1, mastery: 3, reviews: 5 },
-      { k: 'serendipity', daysAgo: 1, mastery: 2, reviews: 2 },
-      { k: 'sanguine', daysAgo: 2, mastery: 3, reviews: 4 },
-      { k: 'nuance', daysAgo: 2, mastery: 2, reviews: 3 },
-      { k: 'perspicacious', daysAgo: 3, mastery: 1, reviews: 1 },
-      { k: 'ubiquitous', daysAgo: 4, mastery: 3, reviews: 6 },
-      { k: 'resilient', daysAgo: 5, mastery: 2, reviews: 3 },
-      { k: 'juxtapose', daysAgo: 6, mastery: 1, reviews: 1 }
-    ];
-    return starterKeys.filter(item => OFFLINE_DICTIONARY[item.k]).map(item => {
-      const d = OFFLINE_DICTIONARY[item.k];
+    return STARTER_KEYS.filter(k => OFFLINE_DICTIONARY[k]).map(k => {
+      const d = OFFLINE_DICTIONARY[k];
       return normalizeWord({
-        word: cap(item.k), syllables: d.syllables, ipa: d.ipa, categories: [d.category],
-        synonyms: d.synonyms.slice(), tip: d.tip, meanings: d.meanings.map(m => ({ ...m })),
-        addedDate: dateOffsetISO(item.daysAgo), mastery: item.mastery, reviews: item.reviews,
-        lastReviewed: item.reviews > 0 ? dateOffsetISO(Math.max(0, item.daysAgo - 1)) : null
+        word: cap(k), syllables: d.syllables, ipa: d.ipa, categories: [d.category],
+        synonyms: d.synonyms.slice(), tip: d.tip, meanings: d.meanings.map(m => ({ ...m })), updatedAt: Date.now()
       });
     });
-  }
-
-  function buildDefaultActivity() {
-    const log = {};
-    [{ d: 6, c: 2 }, { d: 5, c: 3 }, { d: 4, c: 5 }, { d: 3, c: 2 }, { d: 2, c: 6 }, { d: 1, c: 4 }, { d: 0, c: 2 }]
-      .forEach(s => { log[dateOffsetISO(s.d)] = s.c; });
-    return log;
   }
 
   function normalizeWord(w) {
@@ -100,6 +76,11 @@
       reviews: typeof w.reviews === 'number' ? w.reviews : 0,
       lastReviewed: w.lastReviewed || null,
       nextReviewDate: w.nextReviewDate || null,
+      stability: Number(w.stability) > 0 ? Number(w.stability) : null,
+      difficulty: Number(w.difficulty) > 0 ? Number(w.difficulty) : null,
+      lapses: Number(w.lapses) || 0,
+      lapsedOn: w.lapsedOn || null,
+      sentences: (Array.isArray(w.sentences) ? w.sentences : []).filter(x => x && x.t).map(x => ({ t: String(x.t).slice(0, 400), src: x.src === 'found' ? 'found' : 'mine', d: x.d || '' })).slice(0, 20),
       starred: !!w.starred,
       audioUrl: w.audioUrl || '',
       updatedAt: w.updatedAt || 0
@@ -108,19 +89,22 @@
 
   function defaultState() {
     return {
-      words: buildStarterWords(),
+      words: [],
       categories: ['Literature', 'Communication', 'Work & Craft', 'Mindset', 'Books & Ideas', 'Everyday Precision', 'General'],
-      activityLog: buildDefaultActivity(),
+      activityLog: {},
       deletedKeys: {},
       reportedQuizIds: [],
       sessionHistory: [],
-      stats: { totalReviewed: 0, quizzesCompleted: 0, bestStreak: 0 },
+      stats: { totalReviewed: 0, quizzesCompleted: 0, bestStreak: 0, sessionsCompleted: 0 },
+      profile: null,
+      lastSession: null,
       savedReview: null,
       savedQuiz: null,
       settings: {
         theme: 'dark', dailyGoal: 5, voiceGender: 'female', googleRhythm: true, voiceURI: 'auto', speechRate: 1,
         geminiApiKey: '', geminiModel: 'auto', useGemini: true, simulateOffline: false, chartRange: 7,
-        showInspector: true, motion: true, quizMode: 'def2word', reviewScope: 'due'
+        showInspector: true, motion: true, quizMode: 'def2word', reviewScope: 'due',
+        sessionMinutes: 3, weeklyGoal: 5, reminder: { on: false, time: '19:00' }
       }
     };
   }
@@ -135,6 +119,9 @@
       merged.words = (merged.words || []).map(normalizeWord);
       merged.deletedKeys = merged.deletedKeys || {};
       merged.categories = Array.isArray(merged.categories) ? merged.categories : def.categories;
+      merged.activityLog = merged.activityLog || {};
+      SRS.removeDemoProgress(merged);
+      merged.words.forEach(SRS.migrate);
       return merged;
     } catch (_) {
       return defaultState();
@@ -172,12 +159,12 @@
       if (tomb[key] && tomb[key] >= newest) return;
       if (lw) {
         const base = (lw.updatedAt || 0) > (rw.updatedAt || 0) ? lw : rw;
-        merged.push({
-          ...base, id: lw.id,
-          mastery: Math.max(lw.mastery || 0, rw.mastery || 0),
-          reviews: Math.max(lw.reviews || 0, rw.reviews || 0),
-          lastReviewed: [lw.lastReviewed, rw.lastReviewed].filter(Boolean).sort().pop() || null
-        });
+        const memory = SRS.newerReview(lw, rw);
+        const out = { ...base, id: lw.id };
+        SRS.SRS_FIELDS.forEach(f => { out[f] = memory[f]; });
+        const said = new Set();
+        out.sentences = [...lw.sentences, ...rw.sentences].filter(x => !said.has(x.t) && said.add(x.t)).slice(0, 20);
+        merged.push(out);
       } else merged.push(rw);
     });
     state.words.forEach(lw => {
@@ -194,10 +181,15 @@
       Object.keys(remote.activityLog).forEach(day => { state.activityLog[day] = Math.max(state.activityLog[day] || 0, remote.activityLog[day] || 0); });
     }
     if (remote.stats) {
-      ['totalReviewed', 'quizzesCompleted', 'bestStreak'].forEach(k => { state.stats[k] = Math.max(state.stats[k] || 0, remote.stats[k] || 0); });
+      ['totalReviewed', 'quizzesCompleted', 'bestStreak', 'sessionsCompleted'].forEach(k => { state.stats[k] = Math.max(state.stats[k] || 0, remote.stats[k] || 0); });
     }
+    if (!state.profile && remote.profile) state.profile = remote.profile;
+    if (remote.lastSession && (!state.lastSession || remote.lastSession.date > state.lastSession.date)) state.lastSession = remote.lastSession;
+    SRS.removeDemoProgress(state);
+    state.words.forEach(SRS.migrate);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
     renderActiveView();
+    document.dispatchEvent(new CustomEvent('lexicon:remote'));
   }
 
   let state = loadState();
@@ -256,6 +248,7 @@
     if (!el || el.classList.contains('hidden')) return;
     const i = overlayStack.indexOf(id);
     if (i >= 0) overlayStack.splice(i, 1);
+    document.dispatchEvent(new CustomEvent('overlay:closed', { detail: { id } }));
     if (!FX.motionAllowed()) { el.classList.add('hidden'); el.classList.remove('flex'); return; }
     el.classList.add('is-closing');
     setTimeout(() => { el.classList.add('hidden'); el.classList.remove('flex', 'is-closing'); }, 190);
@@ -360,27 +353,19 @@
   // =========================================================================
   // 5. STREAKS, ACTIVITY & SMALL VIEW HELPERS
   // =========================================================================
-  function computeStreak() {
-    let streak = 0;
-    const d = new Date();
-    for (let i = 0; i < 400; i++) {
-      if ((state.activityLog[isoOf(d)] || 0) > 0) streak++;
-      else if (i > 0) break;
-      d.setDate(d.getDate() - 1);
-    }
-    return streak;
-  }
+  function computeStreak() { return SRS.streak(state.activityLog, todayISO()).count; }
 
-  function recordActivity(amount = 1) {
+  function recordActivity(amount = 1, { quiet = false } = {}) {
     const key = todayISO();
     const goal = Math.max(1, Number(state.settings.dailyGoal) || 5);
     const before = state.activityLog[key] || 0;
     state.activityLog[key] = before + amount;
     const streak = computeStreak();
     if (streak > state.stats.bestStreak) state.stats.bestStreak = streak;
-    if (before < goal && before + amount >= goal) {
-      setTimeout(() => { FX.confetti({ count: 140 }); showToast(`Daily goal reached — ${goal} today. Streak: ${streak}d`, 'success'); }, 250);
+    if (!quiet && before < goal && before + amount >= goal) {
+      setTimeout(() => { FX.confetti({ count: 90 }); showToast(`Daily goal reached · ${goal} today`, 'success'); }, 250);
     }
+    if (window.LexiconExtras && !before) window.LexiconExtras.refreshReminderMeta();
     saveState();
   }
 
@@ -487,7 +472,7 @@
     if (io) { io.textContent = online ? 'ready' : 'offline'; io.style.color = online ? 'var(--success)' : 'var(--warning)'; }
   }
 
-  const TAB_LABELS = { dashboard: 'Today', vocabulary: 'Vocabulary', review: 'Review Cards', quiz: 'Practice Quiz', recap: 'Daily Recap', categories: 'Categories', settings: 'Settings & AI', backup: 'Backup' };
+  const TAB_LABELS = { dashboard: 'Today', vocabulary: 'Vocabulary', review: 'Review Cards', quiz: 'Practice Quiz', progress: 'Progress', recap: 'Word History', categories: 'Categories', settings: 'Settings & AI', backup: 'Backup' };
 
   function switchTab(tab) {
     if (!TAB_LABELS[tab]) return;
@@ -497,7 +482,7 @@
       document.querySelectorAll('main section[id^="view-"]').forEach(sec => sec.classList.toggle('hidden', sec.id !== 'view-' + tab));
       if (changed) FX.replayClass($('view-' + tab), 'view');
       document.querySelectorAll('.nav-item[data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
-      const mobileKey = ['dashboard', 'vocabulary', 'review', 'quiz'].includes(tab) ? tab : 'more';
+      const mobileKey = ['dashboard', 'vocabulary', 'review', 'progress'].includes(tab) ? tab : 'more';
       document.querySelectorAll('.mobile-tab-btn[data-mobile-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.mobileTab === mobileKey));
       $('topbarViewLabel').textContent = TAB_LABELS[tab];
       closeOverlay('mobileMoreSheet');
@@ -546,9 +531,9 @@
     $('inspectorDictCount').textContent = `${dictCount} words`;
 
     $('sidebarRecentsList').innerHTML = state.words.slice(0, 8).map(w => `
-      <button data-open-word="${w.id}" class="w-full px-2.5 py-1.5 rounded-md text-left text-[12px] hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-between gap-2" style="color:var(--text-secondary);">
+      <button data-word-sheet="${h(w.word)}" class="w-full px-2.5 py-1.5 rounded-md text-left text-[12px] hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-between gap-2" style="color:var(--text-secondary);">
         <span class="truncate">${w.starred ? '<span style="color:var(--warning)">★</span> ' : ''}${h(w.word)}</span>
-        <span class="font-mono-code text-[10px] shrink-0" style="color:var(--text-muted);">${h((w.meanings[0] && w.meanings[0].pos || '').slice(0, 3))}</span>
+        <span class="font-mono-code text-[10px] shrink-0" style="color:var(--text-muted);">${h((w.meanings[0] && w.meanings[0].pos || '').replace(/^(adj|adv).*/, '$1'))}</span>
       </button>`).join('');
   }
 
@@ -560,11 +545,20 @@
     if (activeTab === 'vocabulary') renderVocabulary();
     if (activeTab === 'review') renderReview();
     if (activeTab === 'quiz') renderQuiz();
+    if (activeTab === 'progress') renderProgress();
     if (activeTab === 'recap') renderRecap();
     if (activeTab === 'categories') renderCategories();
     if (activeTab === 'settings') renderSettings();
     hydrateIcons();
     syncAllMorphPills();
+    applyFocusMode();
+  }
+
+  // Cards and quizzes take over the screen: nothing else competes for attention.
+  function applyFocusMode() {
+    const on = (activeTab === 'review' && !!currentReviewWord()) ||
+      (activeTab === 'quiz' && !!quizSession && quizSession.index < quizSession.questions.length);
+    document.body.classList.toggle('focus-mode', on);
   }
 
   function populateFilterDropdowns() {
@@ -884,7 +878,7 @@
   }
 
   /** Insert or update a word. Returns { word, isNew }. */
-  function upsertWord(data, { id = null, mergeCategories = false } = {}) {
+  function upsertWord(data, { id = null, mergeCategories = false, quiet = false } = {}) {
     const headword = cap(data.word);
     let target = id ? state.words.find(w => w.id === id) : null;
     if (!target) target = findWord(headword);
@@ -907,14 +901,50 @@
         updatedAt: now
       });
       delete state.deletedKeys[headword.toLowerCase()];
+      attachFoundSentence(target);
       saveState();
       return { word: target, isNew: false };
     }
     const w = normalizeWord({ ...data, word: headword, addedDate: todayISO(), updatedAt: now });
     state.words.unshift(w);
     delete state.deletedKeys[headword.toLowerCase()];
-    recordActivity(1);
+    attachFoundSentence(w);
+    recordActivity(1, { quiet });
     return { word: w, isNew: true };
+  }
+
+  function addSentence(word, text, src = 'mine') {
+    const t = String(text || '').trim().slice(0, 400);
+    if (!word || !t) return;
+    word.sentences = [{ t, src, d: todayISO() }, ...(word.sentences || []).filter(x => x.t !== t)].slice(0, 20);
+    word.updatedAt = Date.now();
+    saveState();
+  }
+  /** Words shared from another app or the extension bring their sentence along. */
+  function attachFoundSentence(word) {
+    const found = window.LexiconExtras && window.LexiconExtras.takeContext(word.word);
+    if (found) addSentence(word, found, 'found');
+  }
+
+  function addPackWord(entry, { quiet = false } = {}) {
+    const known = findWord(entry.word);
+    if (known) return known;
+    const { word } = upsertWord({
+      word: entry.word, meanings: [{ pos: entry.pos, def: entry.def, example: entry.example }],
+      synonyms: (entry.synonyms || []).slice(), tip: entry.tip || '',
+      categories: [state.categories.includes(entry.category) ? entry.category : 'General']
+    }, { quiet });
+    // Pronunciation is a nicety: fetch it in the background when online.
+    if (API.isOnline(state.settings)) {
+      API.enrich(entry.word, state.settings, { source: 'dictionary', autocorrect: false }).then(r => {
+        const w = findWord(entry.word);
+        if (!w || r.notFound || r.word.toLowerCase() !== entry.word.toLowerCase()) return;
+        if (!w.ipa) w.ipa = r.ipa || '';
+        if (!w.audioUrl) w.audioUrl = r.audioUrl || '';
+        saveState();
+      }).catch(() => {});
+    }
+    return word;
   }
 
   // =========================================================================
@@ -1237,13 +1267,121 @@
 
   function renderDashboard() {
     $('dashboardDateTag').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).toUpperCase();
+    renderSessionCard();
     renderRecentWords();
     renderWordOfTheDay();
   }
 
+  function weekDots(size = '') {
+    const names = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    return `<div class="week-dots ${size}" role="img" aria-label="${plural(SRS.week(state.activityLog, todayISO()).filter(d => d.active).length, 'active day')} this week">${SRS.week(state.activityLog, todayISO()).map((d, i) =>
+      `<span class="wd ${d.active ? 'is-on' : ''} ${d.rest ? 'is-rest' : ''} ${d.today ? 'is-today' : ''} ${d.future ? 'is-future' : ''}" title="${d.rest ? 'Rest day' : plural(d.count, 'activity', 'activities')}"><i>${d.active ? icon('check') : ''}</i>${names[i]}</span>`).join('')}</div>`;
+  }
+
+  function renderSessionCard() {
+    const card = $('sessionCard');
+    if (!card || !window.LexiconSession) return;
+    const today = todayISO();
+    const done = state.lastSession && state.lastSession.date === today;
+    const plan = window.LexiconSession.plan({ more: !!done });
+    const week = SRS.week(state.activityLog, today);
+    const active = week.filter(d => d.active).length;
+    const goal = Math.min(7, Math.max(1, Number(state.settings.weeklyGoal) || 5));
+    const streak = SRS.streak(state.activityLog, today);
+    const tomorrow = SRS.forecast(state.words, today, 2)[1].count;
+    const restNote = streak.count && !streak.activeToday && streak.rests.length && SRS.daysBetween(streak.rests[0], today) === 1
+      ? 'Yesterday counted as your rest day.' : '';
+    const parts = [plan.due ? `${plan.due} to refresh` : '', plan.fresh ? `${plan.fresh} new` : ''].filter(Boolean).join(' · ');
+    let title, sub, cta, primary = true;
+    if (done) {
+      title = 'Done for today';
+      sub = tomorrow ? `${plural(tomorrow, 'word')} will be ready tomorrow.` : 'Nothing is waiting for you.';
+      cta = plan.total ? 'A few more' : ''; primary = false;
+    } else if (plan.total) {
+      title = `Today's ${plural(plan.minutes, 'minute')}`;
+      sub = parts; cta = 'Start today';
+    } else if (state.words.length) {
+      title = 'All caught up';
+      sub = tomorrow ? `${plural(tomorrow, 'word')} due tomorrow. Add a word below, or pick a word pack.` : 'Add a word below, or pick a word pack for new ones.';
+      cta = '';
+    } else {
+      title = 'Start with a few good words';
+      sub = 'Pick a word pack, or type any word below.'; cta = '';
+    }
+    card.classList.toggle('is-done', !!done);
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-4">
+        <div class="min-w-0 space-y-1">
+          <h1 class="session-title">${done ? `<span class="done-tick">${icon('check', 'w-4 h-4')}</span>` : ''}${h(title)}</h1>
+          <p class="text-[13px]" style="color:var(--text-secondary);">${h(sub)}</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-4">
+        <div class="space-y-1.5">
+          ${weekDots()}
+          <p class="text-[11px]" style="color:var(--text-muted);">${active >= goal ? `Weekly goal met · ${active} of ${goal} days` : `${active} of ${goal} days this week`}${restNote ? ` · ${restNote}` : ''}</p>
+        </div>
+        ${cta ? `<button data-today="${done ? 'more' : 'start'}" class="${primary ? 'btn-primary session-cta' : 'btn-ghost'} h-11 px-6 rounded-full text-sm font-medium inline-flex items-center justify-center gap-2">${h(cta)}${primary ? icon('arrow-right', 'w-4 h-4') : ''}</button>`
+          : (!plan.total && !done ? `<button data-today="packs" class="btn-primary h-11 px-6 rounded-full text-sm font-medium">Choose a word pack</button>` : '')}
+      </div>`;
+    hydrateIcons(card);
+  }
+
+  // =========================================================================
+  // 10b. PROGRESS
+  // =========================================================================
+  function renderProgress() {
+    const today = todayISO();
+    const week = SRS.week(state.activityLog, today);
+    const active = week.filter(d => d.active).length;
+    const goal = Math.min(7, Math.max(1, Number(state.settings.weeklyGoal) || 5));
+    const s = SRS.streak(state.activityLog, today);
+    $('progressWeek').innerHTML = `
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-sm font-medium">This week</h2>
+        <span class="text-[11px]" style="color:var(--text-muted);">${active} of ${goal} days</span>
+      </div>
+      ${weekDots('is-large')}
+      <p class="text-[12px] leading-relaxed" style="color:var(--text-secondary);">${s.count ? `${plural(s.count, 'active day')} in your streak.` : 'Your streak starts with your next word or review.'} One missed day a week counts as rest and never breaks it.</p>`;
+
+    const levels = [0, 0, 0, 0];
+    state.words.forEach(w => { levels[SRS.level(w)]++; });
+    const total = state.words.length;
+    const colors = ['var(--border-strong)', 'color-mix(in srgb, var(--accent) 45%, var(--bg-hover))', 'var(--accent)', 'var(--success)'];
+    const names = ['New', 'Learning', 'Familiar', 'Mastered'];
+    const hints = ['not practiced yet', 'under a week', 'one to three weeks', 'three weeks or more'];
+    $('progressMemory').innerHTML = `
+      <h2 class="text-sm font-medium">How well words are sticking</h2>
+      ${total ? `<div class="memory-stack" role="img" aria-label="${names.map((n, i) => `${levels[i]} ${n}`).join(', ')}">${levels.map((n, i) => n ? `<span style="flex:${n};background:${colors[i]}"></span>` : '').join('')}</div>` : ''}
+      <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3">${names.map((n, i) => `
+        <div><dt class="text-[11px] flex items-center gap-1.5" style="color:var(--text-secondary);"><i class="legend-dot" style="background:${colors[i]}"></i>${n}</dt>
+        <dd class="font-mono-code text-lg font-semibold mt-0.5">${levels[i]}</dd><dd class="text-[10px]" style="color:var(--text-muted);">${hints[i]}</dd></div>`).join('')}</dl>`;
+
+    const fc = SRS.forecast(state.words, today, 7);
+    const max = Math.max(1, ...fc.map(d => d.count));
+    $('progressForecast').innerHTML = `
+      <h2 class="text-sm font-medium">Coming up</h2>
+      <div class="forecast" role="img" aria-label="${h(fc.map((d, i) => `${i === 0 ? 'today' : d.iso}: ${d.count}`).join(', '))}">${fc.map((d, i) => `
+        <div class="fc-col"><b>${d.count || ''}</b><span style="height:${d.count ? Math.max(6, Math.round(d.count / max * 72)) : 2}px" class="${i === 0 ? 'is-today' : ''}"></span>
+        <i>${i === 0 ? 'Today' : new Date(d.iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' })}</i></div>`).join('')}</div>
+      <p class="text-[11px]" style="color:var(--text-muted);">Reviews already scheduled. Refreshing a word pushes its next review further away.</p>`;
+
+    const fading = state.words.filter(w => !SRS.isNew(w)).sort((a, b) => SRS.recall(a, today) - SRS.recall(b, today)).filter(w => SRS.recall(w, today) < 0.95).slice(0, 5);
+    $('progressFading').classList.toggle('hidden', !fading.length);
+    $('progressFading').innerHTML = `<h2 class="text-sm font-medium">Fading first</h2><div class="space-y-0.5">${fading.map(w => `
+      <button data-word-sheet="${h(w.word)}" class="fading-row"><span class="truncate">${h(w.word)}</span>${strengthMeter(w)}<span class="font-mono-code text-[11px] w-20 text-right" style="color:var(--text-muted);">${Math.round(SRS.recall(w, today) * 100)}% recall</span></button>`).join('')}</div>`;
+    hydrateIcons($('view-progress'));
+  }
+
+  function strengthMeter(w) {
+    const v = SRS.strength(w, todayISO());
+    const label = SRS.isNew(w) ? 'Not practiced yet' : `Memory strength ${v}%`;
+    return `<span class="strength-meter" title="${label}" role="img" aria-label="${label}"><i style="width:${v}%" class="${v < 67 ? 'is-low' : ''}"></i></span>`;
+  }
+
   function renderRecentWords() {
     const list = $('recentWordsList');
-    const recent = state.words.slice(0, 5);
+    const recent = state.words.slice(0, 4);
     if (!recent.length) {
       list.innerHTML = `<div class="p-6 text-center text-xs" style="color:var(--text-muted);">No words yet — type a word above and press Enter.</div>`;
       return;
@@ -1252,7 +1390,7 @@
       const m0 = w.meanings[0] || { def: '' };
       const meta = masteryMeta(w.mastery);
       return `
-        <div class="stagger-item px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer" data-open-word="${w.id}" style="animation-delay:${idx * 35}ms;">
+        <div class="stagger-item px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer" data-word-sheet="${h(w.word)}" style="animation-delay:${idx * 35}ms;">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-[14px]">${h(w.word)}</span>
@@ -1304,11 +1442,7 @@
   function renderCharts() {
     const range = Number(state.settings.chartRange) || 7;
     document.querySelectorAll('.tf-btn').forEach(btn => btn.classList.toggle('active', Number(btn.dataset.range) === range));
-    document.querySelectorAll('.mob-tf-btn').forEach(btn => {
-      const act = Number(btn.dataset.range) === range;
-      btn.style.background = act ? 'var(--bg-hover)' : 'transparent';
-      btn.style.color = act ? 'var(--text-primary)' : 'var(--text-muted)';
-    });
+    if (activeTab !== 'progress') { chartSignature = ''; return; }
     const sig = range + '|' + JSON.stringify(state.activityLog) + '|' + state.settings.dailyGoal + '|' + window.innerWidth;
     if (sig === chartSignature) return;
     const animate = !chartSignature.startsWith(range + '|');
@@ -1325,11 +1459,9 @@
     }
     const peakText = peakVal > 0 ? `Peak: ${peakVal} (${peakLabel})` : 'Peak: 0';
     $('peakDayBadge').textContent = peakText;
-    $('mobPeakBadge').textContent = peakText;
     $('avgDailyRate').textContent = `Avg: ${(sum / range).toFixed(1)}/d`;
     drawLineChart($('peaksChart'), labels, values, animate);
-    drawLineChart($('peaksChartMobile'), labels, values, animate);
-    ['heatmapDesktop', 'heatmapMobile', 'heatmapDrawer'].forEach(id => drawHeatmap($(id)));
+    ['heatmapDesktop', 'heatmapDrawer'].forEach(id => drawHeatmap($(id)));
   }
 
   function drawLineChart(el, labels, values, animate) {
@@ -1430,8 +1562,8 @@
     if (vocabStarOnly) list = list.filter(w => w.starred);
     const sort = $('vocabSortSelect').value;
     if (sort === 'az') list = [...list].sort((a, b) => a.word.localeCompare(b.word));
-    else if (sort === 'mastery') list = [...list].sort((a, b) => (b.mastery || 0) - (a.mastery || 0));
-    else if (sort === 'due') list = [...list].sort((a, b) => (isWordDue(b) ? 1 : 0) - (isWordDue(a) ? 1 : 0));
+    else if (sort === 'mastery') list = [...list].sort((a, b) => (b.stability || 0) - (a.stability || 0));
+    else if (sort === 'due') list = [...list].sort((a, b) => (isWordDue(b) ? 1 : 0) - (isWordDue(a) ? 1 : 0) || (SRS.recall(a, todayISO()) ?? 2) - (SRS.recall(b, todayISO()) ?? 2));
 
     const starredCount = state.words.filter(w => w.starred).length;
     $('vocabSubtitle').textContent = `${state.words.length} words · ${state.words.reduce((a, w) => a + w.meanings.length, 0)} meanings · ${starredCount} starred`;
@@ -1444,35 +1576,26 @@
     const shown = list.slice(0, vocabLimit);
     grid.innerHTML = shown.map((w, idx) => {
       const meta = masteryMeta(w.mastery);
+      const m = w.meanings[0];
+      const extra = w.meanings.length - 1;
       return `
-        <article class="stagger-item surface card-hover rounded-xl p-4 flex flex-col justify-between gap-3" style="animation-delay:${Math.min(idx * 25, 250)}ms;">
-          <div class="space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <button class="text-left min-w-0" data-action="edit" data-id="${w.id}">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="text-[15px] font-semibold tracking-tight">${h(w.word)}</h3>
-                  <span class="code-chip">${h(w.syllables || syllabifyWord(w.word))}</span>
-                </div>
-                <div class="font-mono-code text-[11px] mt-1" style="color:var(--text-muted);">${h(w.ipa || '')}</div>
-              </button>
-              <div class="flex items-center gap-1 shrink-0">
-                <span class="text-[10px] font-mono-code px-2 py-0.5 rounded-md" style="background:${meta.bg};color:${meta.color};">${meta.label}</span>
-                <button data-action="star" data-id="${w.id}" class="star-btn icon-btn ${w.starred ? 'star-on' : ''}" aria-pressed="${w.starred}" title="Star" aria-label="Star ${h(w.word)}">${icon('star', 'w-3.5 h-3.5')}</button>
-              </div>
-            </div>
-            <div class="space-y-1.5">
-              ${w.meanings.length ? w.meanings.map(m => meaningBlock(m)).join('') : `<button data-action="edit" data-id="${w.id}" class="w-full elevated rounded-lg p-2.5 text-left text-[12px]" style="color:var(--text-muted);">No meaning yet — click to write one.</button>`}
-            </div>
-            ${w.notes ? `<p class="text-[12px] leading-relaxed pl-2.5 border-l-2" style="border-color:var(--accent);color:var(--text-secondary);">${h(w.notes)}</p>` : ''}
-          </div>
-          <div class="pt-2.5 border-t flex items-center justify-between gap-2 flex-wrap" style="border-color:var(--border);">
-            <span class="text-[11px] font-mono-code truncate" style="color:var(--text-muted);">${h((w.categories || []).join(' · ') || 'General')}</span>
-            <div class="flex items-center gap-1">
-              <button data-action="listen" data-id="${w.id}" class="btn-ghost h-7 px-2.5 rounded-md text-[11px] flex items-center gap-1">${icon('volume-2', 'w-3 h-3')} Listen</button>
-              <button data-action="copy" data-id="${w.id}" class="btn-ghost h-7 px-2 rounded-md text-[11px]" title="Copy formatted word">Copy</button>
-              <button data-action="edit" data-id="${w.id}" class="btn-ghost h-7 px-2.5 rounded-md text-[11px]">Edit</button>
-              <button data-action="delete" data-id="${w.id}" class="btn-danger h-7 px-2.5 rounded-md text-[11px]">Delete</button>
-            </div>
+        <article class="word-card stagger-item surface card-hover rounded-xl" style="animation-delay:${Math.min(idx * 25, 250)}ms;">
+          <button class="word-card-main" data-action="open" data-id="${w.id}">
+            <span class="flex items-center justify-between gap-2">
+              <span class="flex items-baseline gap-2 min-w-0"><strong class="text-[15px] font-semibold tracking-tight truncate">${h(w.word)}</strong><span class="font-mono-code text-[10px]" style="color:var(--text-muted);">${h(m ? m.pos : '')}</span></span>
+              <span class="flex items-center gap-2 shrink-0"><span class="text-[10px]" style="color:${meta.color};">${isWordDue(w) ? 'Due' : meta.label}</span>${strengthMeter(w)}</span>
+            </span>
+            <span class="word-card-def">${m ? h(m.def) : 'No meaning yet. Tap to write one.'}</span>
+            ${extra > 0 ? `<span class="text-[11px]" style="color:var(--text-muted);">+ ${plural(extra, 'more meaning')}</span>` : ''}
+          </button>
+          <div class="word-card-actions">
+            <span class="text-[11px] truncate" style="color:var(--text-muted);">${h((w.categories || []).join(' · ') || 'General')}</span>
+            <span class="flex items-center">
+              <button data-action="listen" data-id="${w.id}" class="icon-btn tap" title="Listen" aria-label="Listen to ${h(w.word)}">${icon('volume-2')}</button>
+              <button data-action="star" data-id="${w.id}" class="star-btn icon-btn tap ${w.starred ? 'star-on' : ''}" aria-pressed="${w.starred}" title="Star" aria-label="Star ${h(w.word)}">${icon('star')}</button>
+              <button data-action="edit" data-id="${w.id}" class="icon-btn tap" title="Edit" aria-label="Edit ${h(w.word)}">${icon('pencil')}</button>
+              <button data-action="delete" data-id="${w.id}" class="icon-btn is-danger tap" title="Delete" aria-label="Delete ${h(w.word)}">${icon('trash-2')}</button>
+            </span>
           </div>
         </article>`;
     }).join('');
@@ -1492,19 +1615,27 @@
   function buildReviewDeck() {
     const scope = $('reviewScopeSelect').value || 'due';
     let pool = getFilteredWords('reviewSearchInput', 'reviewCategoryFilter', 'reviewPosFilter');
-    if (scope === 'dueOnly') pool = pool.filter(isWordDue);
     if (scope === 'starred') pool = pool.filter(w => w.starred);
-    const ordered = scope === 'all' ? shuffle(pool) : [...pool].sort((a, b) => (isWordDue(b) ? 1 : 0) - (isWordDue(a) ? 1 : 0) || (a.mastery || 0) - (b.mastery || 0));
-    reviewSession = { ids: ordered.map(w => w.id), index: 0, revealed: false, gotIt: 0, revisit: 0 };
+    const today = todayISO();
+    const ordered = scope === 'due'
+      ? [...pool.filter(isWordDue).sort((a, b) => SRS.recall(a, today) - SRS.recall(b, today)), ...pool.filter(SRS.isNew)]
+      : shuffle(pool);
+    reviewSession = { date: today, ids: ordered.map(w => w.id), index: 0, revealed: false, gotIt: 0, revisit: 0, returns: {} };
     state.savedReview = reviewSession;
     saveState();
   }
 
   function renderReview(anim = null) {
     const stage = $('reviewStage');
-    if (!reviewSession || !reviewSession.ids || !reviewSession.ids.length) buildReviewDeck();
+    if (!reviewSession || !reviewSession.ids || !reviewSession.ids.length || reviewSession.date !== todayISO()) buildReviewDeck();
     if (!reviewSession.ids.length) {
-      stage.innerHTML = `<div class="surface rounded-xl p-8 text-center text-xs space-y-2" style="color:var(--text-muted);"><p>No cards match these filters.</p><p>Try "Everything" in the card selector, or add more words.</p></div>`;
+      const next = state.words.map(w => w.nextReviewDate).filter(d => d && d > todayISO()).sort()[0];
+      const caughtUp = $('reviewScopeSelect').value === 'due' && state.words.length > 0;
+      stage.innerHTML = `<div class="surface rounded-xl p-8 text-center space-y-4 pop-in">
+        <span class="done-tick is-large">${icon('check', 'w-5 h-5')}</span>
+        <h2 class="text-base font-semibold">${caughtUp ? 'Nothing is due' : 'No cards here yet'}</h2>
+        <p class="text-[13px]" style="color:var(--text-secondary);">${caughtUp ? (next ? `The next review is in ${dayCount(SRS.daysBetween(todayISO(), next))}. Waiting is part of how it works.` : 'New words will show up here.') : 'Add some words, or change the filters.'}</p>
+        ${caughtUp ? `<button data-review="everything" class="btn-ghost h-10 px-4 rounded-lg text-xs">Browse all cards anyway</button>` : ''}</div>`;
       return;
     }
     if (reviewSession.index >= reviewSession.ids.length) {
@@ -1513,8 +1644,8 @@
         <div class="surface rounded-xl p-8 text-center space-y-4 pop-in">
           <div class="text-3xl">${perfect ? '🏆' : '✓'}</div>
           <h2 class="text-base font-semibold">Review complete</h2>
-          <p class="text-xs" style="color:var(--text-secondary);">${reviewSession.ids.length} cards · <span style="color:var(--success);">${reviewSession.gotIt} got it</span> · <span style="color:var(--warning);">${reviewSession.revisit} to revisit</span></p>
-          <button data-review="again" class="btn-primary h-9 px-5 rounded-lg text-xs font-medium">Start a fresh deck</button>
+          <p class="text-xs" style="color:var(--text-secondary);">${reviewSession.gotIt + reviewSession.revisit} answers · <span style="color:var(--success);">${reviewSession.gotIt} got it</span> · <span style="color:var(--warning);">${reviewSession.revisit} needed another look</span></p>
+          <button data-review="done" class="btn-primary h-10 px-5 rounded-lg text-xs font-medium">Back to Today</button>
         </div>`;
       return;
     }
@@ -1526,7 +1657,7 @@
     stage.innerHTML = `
       <div class="space-y-3.5">
         <div class="flex items-center justify-between text-[11px] font-mono-code" style="color:var(--text-muted);">
-          <span>CARD ${reviewSession.index + 1} / ${total}${isWordDue(word) ? ' · due' : ''}</span>
+          <span>CARD ${reviewSession.index + 1} / ${total}${(reviewSession.returns || {})[word.id] ? ' · again' : SRS.isNew(word) ? ' · new' : isWordDue(word) ? ' · due' : ''}</span>
           <span>${reviewSession.gotIt} got it · ${reviewSession.revisit} again</span>
         </div>
         <div class="w-full h-1 rounded-full overflow-hidden" style="background:var(--bg-hover);"><div class="goal-bar h-full rounded-full" style="width:${pct}%;"></div></div>
@@ -1549,18 +1680,50 @@
                 ${word.tip ? `<p class="text-[12px] pl-2.5 border-l-2" style="border-color:var(--border-strong);color:var(--text-secondary);">${h(word.tip)}</p>` : ''}
                 ${word.notes ? `<p class="text-[12px] pl-2.5 border-l-2" style="border-color:var(--accent);color:var(--text-secondary);">${h(word.notes)}</p>` : ''}
               </div>
-              <div class="flex items-center gap-2.5 pt-2">
-                <button data-review="again-card" class="btn-ghost flex-1 h-10 rounded-lg text-xs">Again <span class="kbd ml-1 hidden sm:inline">1</span></button>
-                <button data-review="got" class="btn-primary flex-1 h-10 rounded-lg text-xs font-medium">Got it → <span class="kbd ml-1 hidden sm:inline" style="background:rgba(0,0,0,0.14);color:var(--btn-text);border-color:transparent;">2</span></button>
-              </div>` : `
+              <div class="grid grid-cols-3 gap-2 pt-2">
+                ${[['again-card', 'Again', 1], ['got', 'Got it', 3], ['easy', 'Easy', 4]].map(([a, label, g], i) => `
+                <button data-review="${a}" class="${a === 'got' ? 'btn-primary' : 'btn-ghost'} rate-btn"><span>${label} <span class="kbd ml-0.5 hidden sm:inline">${i + 1}</span></span><small>${g === 1 ? 'soon' : dayCount(SRS.preview(word, g, todayISO()))}</small></button>`).join('')}
+              </div>
+              <p class="text-[11px] sm:hidden" style="color:var(--text-muted);">Or swipe: left for again, right for got it</p>` : `
               <p class="text-[12px]" style="color:var(--text-muted);">Recall the meaning, then flip.</p>
               <div class="flex items-center justify-center gap-2.5 pt-1">
-                <button data-review="skip" class="btn-ghost h-9 px-4 rounded-lg text-xs">Skip</button>
-                <button data-review="reveal" class="btn-primary h-9 px-5 rounded-lg text-xs font-medium">Flip card <span class="kbd ml-1 hidden sm:inline" style="background:rgba(0,0,0,0.14);color:var(--btn-text);border-color:transparent;">Space</span></button>
+                <button data-review="skip" class="btn-ghost h-11 px-4 rounded-lg text-xs">Skip</button>
+                <button data-review="reveal" class="btn-primary h-11 px-6 rounded-lg text-xs font-medium">Flip card <span class="kbd ml-1 hidden sm:inline" style="background:rgba(0,0,0,0.14);color:var(--btn-text);border-color:transparent;">Space</span></button>
               </div>`}
           </div>
         </div>
       </div>`;
+  }
+
+  /** Touch: drag the revealed card left (again) or right (got it). */
+  function bindCardSwipe(stage) {
+    let start = null, card = null;
+    const reset = () => { if (card) { card.style.transform = ''; card.style.transition = ''; card.removeAttribute('data-swipe'); } start = card = null; };
+    stage.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1 || !reviewSession || !reviewSession.revealed) return;
+      card = e.target.closest('#flashcard');
+      if (card) start = { x: e.touches[0].clientX, y: e.touches[0].clientY, locked: false };
+    }, { passive: true });
+    stage.addEventListener('touchmove', e => {
+      if (!start) return;
+      const dx = e.touches[0].clientX - start.x, dy = e.touches[0].clientY - start.y;
+      if (!start.locked) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { reset(); return; }
+        if (Math.abs(dx) < 12) return;
+        start.locked = true;
+      }
+      start.dx = dx;
+      card.style.transition = 'none';
+      card.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`;
+      card.dataset.swipe = dx > 90 ? 'right' : dx < -90 ? 'left' : '';
+    }, { passive: true });
+    stage.addEventListener('touchend', () => {
+      const dx = start && start.locked ? start.dx : 0;
+      reset();
+      const w = currentReviewWord();
+      if (Math.abs(dx) > 90 && w) { FX.haptic(12); finishReviewCard(w, dx > 0 ? SRS.GOOD : SRS.AGAIN); hydrateIcons(stage); }
+    });
+    stage.addEventListener('touchcancel', reset);
   }
 
   function currentReviewWord() {
@@ -1575,9 +1738,15 @@
     renderReview('flip');
   }
 
-  function finishReviewCard(word, gotIt) {
-    if (gotIt) reviewSession.gotIt++; else reviewSession.revisit++;
-    scheduleNextReview(word, gotIt);
+  function finishReviewCard(word, grade) {
+    if (grade > SRS.AGAIN) reviewSession.gotIt++; else reviewSession.revisit++;
+    gradeWord(word, grade);
+    const returns = reviewSession.returns = reviewSession.returns || {};
+    // A missed card comes back a few cards later, while the answer is still fresh.
+    if (grade === SRS.AGAIN && (returns[word.id] || 0) < 3) {
+      returns[word.id] = (returns[word.id] || 0) + 1;
+      reviewSession.ids.splice(Math.min(reviewSession.index + 4, reviewSession.ids.length), 0, word.id);
+    }
     state.stats.totalReviewed++;
     recordActivity(1);
     reviewSession.index++;
@@ -1590,7 +1759,7 @@
     saveState();
     renderReview('slide-next');
     updateGlobalBadges();
-    renderCharts();
+    applyFocusMode();
   }
 
   // =========================================================================
@@ -1612,8 +1781,11 @@
       if (!m || !m.def) continue;
       if (mode === 'spelling') { questions.push({ wordId: w.id, mode, pos: m.pos, prompt: m.def, example: m.example || '', answer: w.word }); continue; }
       if (withDef.length < 4) continue;
-      const samePos = withDef.filter(o => o.id !== w.id && o.meanings.some(om => om.pos === m.pos));
-      const other = withDef.filter(o => o.id !== w.id && !samePos.includes(o));
+      // A synonym would be a second right answer
+      const syn = (x, y) => (x.synonyms || []).some(t => String(t).toLowerCase() === y.word.toLowerCase());
+      const wrong = withDef.filter(o => o.id !== w.id && !syn(w, o) && !syn(o, w));
+      const samePos = wrong.filter(o => o.meanings.some(om => om.pos === m.pos));
+      const other = wrong.filter(o => !samePos.includes(o));
       const distractors = [...shuffle(samePos), ...shuffle(other)].slice(0, 3);
       if (distractors.length < 3) continue;
       const options = shuffle([w, ...distractors]).map(o => ({ id: o.id, label: mode === 'word2def' ? o.meanings[0].def : o.word }));
@@ -1750,11 +1922,12 @@
     }
     if (correct) {
       quizSession.correct++;
-      if (word) { word.mastery = Math.min(3, (word.mastery || 0) + 1); word.reviews = (word.reviews || 0) + 1; word.updatedAt = Date.now(); }
+      // Extra practice before a word is due should not push its schedule around.
+      if (word && (isWordDue(word) || SRS.isNew(word))) gradeWord(word, SRS.GOOD, { recognition: q.mode !== 'spelling' });
       FX.haptic(10);
     } else {
       if (!quizSession.missedIds.includes(q.wordId)) quizSession.missedIds.push(q.wordId);
-      if (word) { word.mastery = Math.max(1, (word.mastery || 1) - 1); word.updatedAt = Date.now(); }
+      if (word) gradeWord(word, SRS.AGAIN);
       FX.haptic(30);
     }
     recordActivity(1);
@@ -1763,7 +1936,6 @@
     renderQuiz();
     hydrateIcons($('quizStage'));
     updateGlobalBadges();
-    renderCharts();
   }
 
   function advanceQuizQuestion() {
@@ -1779,6 +1951,7 @@
     saveState();
     renderQuiz();
     hydrateIcons($('quizStage'));
+    applyFocusMode();
     updateGlobalBadges();
   }
 
@@ -1852,6 +2025,9 @@
     $('motionToggle').checked = state.settings.motion !== false;
     if (document.activeElement !== $('geminiKeyInput')) $('geminiKeyInput').value = state.settings.geminiApiKey || '';
     $('dailyGoalInput').value = state.settings.dailyGoal || 5;
+    $('sessionMinutesSelect').value = String(state.settings.sessionMinutes || 3);
+    $('weeklyGoalSelect').value = String(state.settings.weeklyGoal || 5);
+    if (window.LexiconExtras) window.LexiconExtras.renderReminderSettings($('reminderSettings'));
     $('speedSelect').value = String(state.settings.speechRate || 1);
     populateModelSelect();
     renderGeminiBadge();
@@ -2038,6 +2214,8 @@
           state = { ...defaultState(), ...data, settings: { ...defaultState().settings, ...data.settings, geminiApiKey: data.settings.geminiApiKey || key } };
           state.words = state.words.map(normalizeWord);
           state.deletedKeys = state.deletedKeys || {};
+          SRS.removeDemoProgress(state);
+          state.words.forEach(SRS.migrate);
           saveState(); applyTheme(); updateNetworkPill(); renderActiveView();
           showToast('Profile restored.', 'success');
           return;
@@ -2053,6 +2231,7 @@
             categories: Array.isArray(w.categories) && w.categories.length ? w.categories : ['General']
           });
         }).filter(Boolean);
+        normalized.forEach(SRS.migrate);
         if (($('importMethodSelect').value || 'merge') === 'replace') {
           state.words = normalized;
           state.activityLog = {};
@@ -2175,7 +2354,6 @@
     on('openQuickAddBar', 'click', () => openEditor());
     on('sidebarNewWordBtn', 'click', () => openEditor());
     on('vocabAddBtn', 'click', () => openEditor());
-    on('dashReviewBtn', 'click', () => switchTab('review'));
     on('mobDueBtn', 'click', () => switchTab('review'));
     on('viewAllVocabBtn', 'click', () => switchTab('vocabulary'));
     on('bulkAddBtn', 'click', openBulkAdd);
@@ -2205,7 +2383,7 @@
     window.addEventListener('online', updateNetworkPill);
     window.addEventListener('offline', updateNetworkPill);
     window.addEventListener('resize', debounce(() => { syncAllMorphPills(); renderCharts(); }, 150));
-    document.querySelectorAll('.tf-btn, .mob-tf-btn').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.tf-btn').forEach(btn => btn.addEventListener('click', () => {
       state.settings.chartRange = Number(btn.dataset.range); saveState(); renderCharts(); syncAllMorphPills();
     }));
 
@@ -2214,7 +2392,8 @@
     on('vocabSearchInput', 'input', debounce(rerenderVocab, 120));
     ['vocabCategoryFilter', 'vocabPosFilter', 'vocabSortSelect'].forEach(id => on(id, 'change', rerenderVocab));
     on('vocabStarFilter', 'click', () => { vocabStarOnly = !vocabStarOnly; rerenderVocab(); });
-    on('loadStarterBtn', 'click', () => { state.words = buildStarterWords(); saveState(); renderActiveView(); showToast('Loaded 10 starter words.', 'success'); });
+    on('loadStarterBtn', 'click', () => window.LexiconExtras.openPacks());
+    on('packsBtn', 'click', () => window.LexiconExtras.openPacks());
     $('vocabMore').addEventListener('click', e => { if (e.target.closest('[data-vocab-more]')) { vocabLimit += 40; renderVocabulary(); hydrateIcons($('vocabGrid')); } });
     $('vocabGrid').addEventListener('click', e => {
       if (e.target.closest('[data-vocab-empty-add]')) { openEditor(); return; }
@@ -2223,18 +2402,16 @@
       const word = state.words.find(x => x.id === btn.dataset.id);
       if (!word) return;
       const a = btn.dataset.action;
+      if (a === 'open') { if (word.meanings.length) window.LexiconExtras.openWord(word.word); else openEditor({ word }); }
       if (a === 'listen') speakWord(word.word);
       if (a === 'star') toggleStar(word, btn);
       if (a === 'edit') openEditor({ word });
       if (a === 'delete') deleteWord(word);
-      if (a === 'copy') {
-        const text = `${word.word} (${word.syllables || ''}) ${word.ipa || ''}\n` + word.meanings.map(m => `[${m.pos}] ${m.def}${m.example ? `\n  "${m.example}"` : ''}`).join('\n');
-        copyTextToClipboard(text);
-      }
     });
 
     // ---- Review ----
-    const rebuildReview = () => { state.settings.reviewScope = $('reviewScopeSelect').value; buildReviewDeck(); renderReview(); hydrateIcons($('reviewStage')); };
+    const rebuildReview = () => { state.settings.reviewScope = $('reviewScopeSelect').value; buildReviewDeck(); renderReview(); hydrateIcons($('reviewStage')); applyFocusMode(); };
+    bindCardSwipe($('reviewStage'));
     ['reviewCategoryFilter', 'reviewPosFilter', 'reviewScopeSelect'].forEach(id => on(id, 'change', rebuildReview));
     on('reviewSearchInput', 'input', debounce(rebuildReview, 200));
     on('restartReviewBtn', 'click', rebuildReview);
@@ -2243,14 +2420,16 @@
       if (!b) return;
       const w = currentReviewWord();
       const a = b.dataset.review;
-      if (a === 'again') { buildReviewDeck(); renderReview(); }
-      else if (!w) return;
-      else if (a === 'listen') speakWord(w.word);
+      if (a === 'done') { reviewSession = null; state.savedReview = null; switchTab('dashboard'); return; }
+      if (a === 'everything') { $('reviewScopeSelect').value = 'all'; rebuildReview(); applyFocusMode(); return; }
+      if (!w) return;
+      if (a === 'listen') speakWord(w.word);
       else if (a === 'star') toggleStar(w, b);
       else if (a === 'reveal') revealCard();
-      else if (a === 'skip') { reviewSession.index++; reviewSession.revealed = false; state.savedReview = reviewSession; saveState(); renderReview('slide-next'); }
-      else if (a === 'again-card') finishReviewCard(w, false);
-      else if (a === 'got') finishReviewCard(w, true);
+      else if (a === 'skip') { reviewSession.index++; reviewSession.revealed = false; state.savedReview = reviewSession; saveState(); renderReview('slide-next'); applyFocusMode(); }
+      else if (a === 'again-card') finishReviewCard(w, SRS.AGAIN);
+      else if (a === 'got') finishReviewCard(w, SRS.GOOD);
+      else if (a === 'easy') finishReviewCard(w, SRS.EASY);
       hydrateIcons($('reviewStage'));
     });
 
@@ -2285,6 +2464,7 @@
       }
       if (a === 'skip' || a === 'next') advanceQuizQuestion();
       hydrateIcons($('quizStage'));
+      applyFocusMode();
     });
     $('quizStage').addEventListener('keydown', e => {
       if (e.target.id === 'spellInput' && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (e.target.value.trim()) answerQuiz(e.target.value); }
@@ -2474,6 +2654,8 @@
       const val = Math.max(1, Math.min(50, Number($('dailyGoalInput').value) || 5));
       state.settings.dailyGoal = val; saveState(); updateGlobalBadges(); renderCharts(); showToast(`Daily goal set to ${val}.`, 'success');
     });
+    on('sessionMinutesSelect', 'change', e => { state.settings.sessionMinutes = Number(e.target.value); saveState(); showToast(`Sessions are now about ${e.target.value} minutes.`, 'success'); });
+    on('weeklyGoalSelect', 'change', e => { state.settings.weeklyGoal = Number(e.target.value); saveState(); showToast(`Weekly goal: ${plural(state.settings.weeklyGoal, 'day')}.`, 'success'); });
     on('voiceSelect', 'change', e => { state.settings.voiceURI = e.target.value; saveState(); });
     on('speedSelect', 'change', e => { state.settings.speechRate = Number(e.target.value); saveState(); });
     document.querySelectorAll('.vg-btn, .vg-settings-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -2492,7 +2674,10 @@
     on('exportCsvBtn', 'click', exportCsv);
     on('exportFullProfileBtn', 'click', () => { downloadJson(exportableState(), `lexicon-profile-${todayISO()}.json`); showToast('Full profile downloaded.', 'success'); });
     on('importJsonInput', 'change', e => { handleImportFile(e.target.files[0], false); e.target.value = ''; });
-    on('resetDemoBtn', 'click', () => { state.words = buildStarterWords(); state.activityLog = buildDefaultActivity(); saveState(); renderActiveView(); showToast('Restored 10 starter words.', 'success'); });
+    on('resetDemoBtn', 'click', () => { const missing = buildStarterWords().filter(w => !findWord(w.word));
+      missing.forEach(w => { delete state.deletedKeys[w.word.toLowerCase()]; state.words.push(w); });
+      saveState(); renderActiveView();
+      showToast(missing.length ? `Added ${plural(missing.length, 'starter word')}.` : 'The starter words are already in your library.', 'success'); });
     on('clearAllDataBtn', 'click', () => openConfirmModal('Clear all vocabulary', 'Remove all saved words from this browser? Export a backup first if needed.', () => {
       const now = Date.now();
       state.words.forEach(w => { state.deletedKeys[w.word.toLowerCase()] = now; });
@@ -2512,6 +2697,24 @@
     on('openShortcutsBtn', 'click', () => openOverlay('shortcutsModal'));
     on('closeShortcutsBtn', 'click', () => closeOverlay('shortcutsModal'));
 
+    // ---- Today, progress, focus mode ----
+    document.addEventListener('click', e => {
+      const sheet = e.target.closest('[data-word-sheet]');
+      if (sheet && !e.target.closest('[data-speak]')) { window.LexiconExtras.openWord(sheet.dataset.wordSheet); return; }
+      if (e.target.closest('[data-exit-focus]')) { switchTab('dashboard'); return; }
+      const filt = e.target.closest('[data-toggle-filters]');
+      if (filt) {
+        const bar = $(filt.dataset.toggleFilters);
+        const open = bar.classList.toggle('is-open');
+        filt.setAttribute('aria-expanded', String(open));
+        return;
+      }
+      const t = e.target.closest('[data-today]');
+      if (!t) return;
+      const X = window.LexiconExtras, S = window.LexiconSession;
+      ({ start: () => S.start(), more: () => S.start({ more: true }), packs: () => X.openPacks(), story: () => X.openStory(), quiz: () => switchTab('quiz'), cards: () => switchTab('review'), challenge: () => X.createChallenge(), share: () => X.shareWeek() }[t.dataset.today] || (() => {}))();
+    });
+
     // ---- Keyboard ----
     let gPrefix = 0;
     document.addEventListener('keydown', e => {
@@ -2529,11 +2732,12 @@
         if (top === 'confirmModal') confirmCallback = null;
         return;
       }
+      if (e.key === 'Escape' && document.body.classList.contains('focus-mode')) { switchTab('dashboard'); return; }
       const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || anyOverlayOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (gPrefix && Date.now() - gPrefix < 900) {
-        const map = { t: 'dashboard', v: 'vocabulary', r: 'review', q: 'quiz', d: 'recap', c: 'categories', s: 'settings', b: 'backup' };
+        const map = { t: 'dashboard', v: 'vocabulary', r: 'review', q: 'quiz', p: 'progress', d: 'recap', c: 'categories', s: 'settings', b: 'backup' };
         gPrefix = 0;
         if (map[e.key]) { e.preventDefault(); switchTab(map[e.key]); return; }
       }
@@ -2546,8 +2750,7 @@
         if (!w) return;
         if (e.key === ' ' && !reviewSession.revealed) { e.preventDefault(); revealCard(); hydrateIcons($('reviewStage')); }
         else if (e.key.toLowerCase() === 'l') speakWord(w.word);
-        else if (e.key === '1' && reviewSession.revealed) { finishReviewCard(w, false); hydrateIcons($('reviewStage')); }
-        else if (e.key === '2' && reviewSession.revealed) { finishReviewCard(w, true); hydrateIcons($('reviewStage')); }
+        else if (reviewSession.revealed && ['1', '2', '3'].includes(e.key)) { finishReviewCard(w, [SRS.AGAIN, SRS.GOOD, SRS.EASY][e.key - 1]); hydrateIcons($('reviewStage')); }
       }
       if (activeTab === 'quiz' && quizSession && quizSession.index < quizSession.questions.length) {
         const q = quizSession.questions[quizSession.index];
@@ -2680,6 +2883,7 @@
     document.body.appendChild(dl);
     $('reviewScopeSelect').value = state.settings.reviewScope || 'due';
 
+    if (!$('reviewScopeSelect').value) $('reviewScopeSelect').value = 'due';
     applyMotion();
     bindEvents();
     bindCloudAndFeedbackEvents();
@@ -2690,7 +2894,7 @@
     renderActiveView();
     setTimeout(() => {
       syncAllMorphPills();
-      if (activeTab === 'dashboard' && window.innerWidth >= 1024) $('inlineWordInput').focus({ preventScroll: true });
+      if (activeTab === 'dashboard' && window.innerWidth >= 1024 && !anyOverlayOpen()) $('inlineWordInput').focus({ preventScroll: true });
     }, 80);
 
     if (window.LexiconCloud) {
@@ -2707,5 +2911,28 @@
     }
   }
 
-  boot();
+  /** What session.js and extras.js may use. `state` must always be re-read. */
+  window.LexiconApp = {
+    get state() { return state; },
+    $, h, icon, cap, todayISO, saveState, findWord, upsertWord, addPackWord, addSentence, recordActivity,
+    speak: speakWord, showToast, openOverlay, closeOverlay, switchTab, renderActiveView, openEditor, geminiReady, downloadFile,
+    isOnline: () => API.isOnline(state.settings),
+    askGemini: (prompt, schema, opts) => API.ask(state.settings, prompt, schema, opts),
+    lookupInComposer(word) {
+      switchTab('dashboard');
+      $('inlineWordInput').value = word;
+      $('inlineClearBtn').classList.remove('hidden');
+      $('inlineWordInput').scrollIntoView({ block: 'center' });
+      runInlineEnrich(word);
+    },
+    FX, API, SRS, PACKS, OFFLINE_DICTIONARY
+  };
+
+  // The other scripts are deferred too, so they have run by DOMContentLoaded.
+  document.addEventListener('DOMContentLoaded', () => {
+    boot();
+    window.LexiconExtras.handleIncoming();
+    window.LexiconExtras.maybeOnboard();
+    window.LexiconExtras.refreshReminderMeta();
+  });
 })();
