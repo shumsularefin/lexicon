@@ -1,18 +1,39 @@
 {
-  "name": "Lexicon — Focused Vocabulary Workspace",
+  "id": "/",
+  "name": "Lexicon: Learn Words That Stick",
   "short_name": "Lexicon",
-  "description": "Zero-friction, offline-first IDE vocabulary studio with Gemini auto-enrichment, Google-rhythm pronunciation, spaced repetition, and cross-device sync.",
+  "description": "Save words you come across, look up what they mean, and remember them with a few minutes of practice a day. Works offline.",
+  "lang": "en",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#0A0A0B",
   "theme_color": "#0A0A0B",
-  "orientation": "portrait-primary",
+  "categories": ["education", "productivity"],
   "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "name": "Start today",
+      "description": "Begin today's session",
+      "url": "/?start=1",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Add a word",
+      "description": "Save a new word",
+      "url": "/?add=",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
 }

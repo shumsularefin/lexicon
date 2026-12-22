@@ -145,7 +145,9 @@ window.LexiconCloud = (function () {
 
     // Increment visit once per browser session
     try {
-      if (!sessionStorage.getItem('lexicon_cloud_visit_counted')) {
+      // Local development and automated tests are not visits
+      const isTest = /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(location.hostname) || navigator.webdriver;
+      if (!isTest && !sessionStorage.getItem('lexicon_cloud_visit_counted')) {
         sessionStorage.setItem('lexicon_cloud_visit_counted', '1');
         statsRef.set({
           visits: firebase.firestore.FieldValue.increment(1),

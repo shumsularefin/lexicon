@@ -4,21 +4,22 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0A0A0B" />
-  <title>Lexicon — Focused Vocabulary Workspace</title>
-  <meta name="description" content="Capture, define and master new words. Smart autocomplete, spelling correction, Gemini AI definitions, spaced repetition and cross-device sync — offline-first." />
-  <meta property="og:title" content="Lexicon — Focused Vocabulary Workspace" />
-  <meta property="og:description" content="Capture and master new vocabulary effortlessly — offline-first, cross-device synced, and distraction-free." />
+  <title>Lexicon — Learn words that stay with you</title>
+  <meta name="description" content="Learn new words in a few minutes a day. Save words you meet, understand them, and review each one just before you would forget it. Works offline." />
+  <meta property="og:title" content="Lexicon — Learn words that stay with you" />
+  <meta property="og:description" content="Learn new words in a few minutes a day. Save words you meet, understand them, and review each one just before you would forget it. Works offline." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://lexicon-prc.web.app/" />
+  <meta property="og:image" content="https://lexicon-prc.web.app/icons/icon-512.png" />
   <meta name="twitter:card" content="summary" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://api.datamuse.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/app.css" />
+  <link rel="stylesheet" href="/css/app.css?v=9" />
   <script>
     // Apply saved theme before first paint (no flash)
     try {
@@ -89,7 +90,7 @@
         <nav id="sidebarNavWrap" class="nav-container space-y-0.5" aria-label="Primary">
           <div id="sidebarMorphPill" class="sidebar-morph-pill" aria-hidden="true"></div>
           <button data-tab="dashboard" class="nav-item active w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
-            <span class="flex items-center gap-2.5"><i data-lucide="terminal" class="w-3.5 h-3.5"></i> Today</span>
+            <span class="flex items-center gap-2.5"><i data-lucide="sun" class="w-3.5 h-3.5"></i> Today</span>
           </button>
           <button data-tab="vocabulary" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
             <span class="flex items-center gap-2.5"><i data-lucide="book-open" class="w-3.5 h-3.5"></i> Vocabulary</span>
@@ -102,8 +103,11 @@
           <button data-tab="quiz" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
             <span class="flex items-center gap-2.5"><i data-lucide="circle-check-big" class="w-3.5 h-3.5"></i> Practice Quiz</span>
           </button>
+          <button data-tab="progress" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
+            <span class="flex items-center gap-2.5"><i data-lucide="chart-line" class="w-3.5 h-3.5"></i> Progress</span>
+          </button>
           <button data-tab="recap" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
-            <span class="flex items-center gap-2.5"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> Daily Recap</span>
+            <span class="flex items-center gap-2.5"><i data-lucide="calendar" class="w-3.5 h-3.5"></i> Word History</span>
           </button>
           <button data-tab="categories" class="nav-item w-full px-2.5 py-1.5 text-[13px] flex items-center justify-between">
             <span class="flex items-center gap-2.5"><i data-lucide="hash" class="w-3.5 h-3.5"></i> Categories</span>
@@ -140,13 +144,15 @@
 
         <!-- VIEW: TODAY -->
         <section id="view-dashboard" class="view space-y-7">
-          <div class="hero-head pt-2 sm:pt-6 space-y-1.5">
+          <div class="hero-head pt-1 sm:pt-4 space-y-3">
             <div id="dashboardDateTag" class="font-mono-code text-[11px]" style="color: var(--text-muted);">TODAY</div>
-            <h1 class="text-xl sm:text-2xl font-medium tracking-tight"><span class="shine-text">What word did you discover?</span></h1>
+            <div id="sessionCard" class="session-card"></div>
           </div>
 
           <!-- COMPOSER -->
+          <div id="captureContext" class="hidden"></div>
           <div id="heroCaptureWrap" class="hero-capture-wrap">
+            <h2 class="text-sm font-medium mb-2.5 px-0.5">Met a new word?</h2>
             <div class="hero-capture">
               <div class="relative px-4 pt-3.5 pb-2.5">
                 <input id="inlineWordInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inlineSuggest"
@@ -231,23 +237,14 @@
             </div>
           </div>
 
-          <!-- Mobile progress -->
-          <div id="mobileProgressSection" class="xl:hidden">
-            <div class="surface rounded-xl px-4 py-3 grid grid-cols-3 gap-3 text-center">
-              <div>
-                <div class="text-[11px]" style="color: var(--text-muted);">Today</div>
-                <div id="mobTodayCount" class="font-mono-code text-sm font-semibold mt-0.5">0 / 5</div>
-              </div>
-              <div>
-                <div class="text-[11px]" style="color: var(--text-muted);">Streak</div>
-                <div id="mobStreak" class="font-mono-code text-sm font-semibold mt-0.5">0d</div>
-              </div>
-              <div>
-                <button id="mobDueBtn" class="w-full">
-                  <div class="text-[11px]" style="color: var(--text-muted);">Due</div>
-                  <div id="mobDueCount" class="font-mono-code text-sm font-semibold mt-0.5">0</div>
-                </button>
-              </div>
+          <!-- More ways to practice -->
+          <div class="space-y-2.5">
+            <h2 class="text-sm font-medium px-0.5">More ways to practice</h2>
+            <div class="practice-grid">
+              <button data-today="story"><i data-lucide="book-open" class="w-4 h-4"></i><b>Story</b><span>Read your words in context</span></button>
+              <button data-today="cards"><i data-lucide="layers" class="w-4 h-4"></i><b>Flashcards</b><span>Flip and rate</span></button>
+              <button data-today="quiz"><i data-lucide="circle-check-big" class="w-4 h-4"></i><b>Quiz</b><span>Pick or spell</span></button>
+              <button data-today="challenge"><i data-lucide="users" class="w-4 h-4"></i><b>Challenge</b><span>Send a friend your words</span></button>
             </div>
           </div>
 
@@ -257,30 +254,10 @@
           <!-- Recent captures -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between px-0.5">
-              <span class="text-[11px] font-medium uppercase tracking-wider" style="color: var(--text-muted);">Recent Captures</span>
+              <span class="text-[11px] font-medium uppercase tracking-wider" style="color: var(--text-muted);">Recent words</span>
               <button id="viewAllVocabBtn" class="text-[12px] hover:underline" style="color: var(--text-secondary);">All words →</button>
             </div>
             <div id="recentWordsList" class="surface rounded-xl divide-y overflow-hidden" style="border-color: var(--border);"></div>
-          </div>
-
-          <!-- Mobile peaks + heatmap -->
-          <div class="xl:hidden surface rounded-xl p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-baseline gap-2">
-                <span class="text-xs font-medium">Learning Peaks</span>
-                <span id="mobPeakBadge" class="font-mono-code text-[11px]" style="color: var(--text-muted);">Peak: 0</span>
-              </div>
-              <div class="flex items-center gap-1" id="mobTimeframeBtns">
-                <button data-range="7" class="mob-tf-btn px-2 py-0.5 rounded text-[11px] font-mono-code">7D</button>
-                <button data-range="30" class="mob-tf-btn px-2 py-0.5 rounded text-[11px] font-mono-code">30D</button>
-                <button data-range="90" class="mob-tf-btn px-2 py-0.5 rounded text-[11px] font-mono-code">90D</button>
-              </div>
-            </div>
-            <div id="peaksChartMobile" class="peaks-chart relative h-40 w-full"></div>
-            <div class="pt-2 border-t" style="border-color: var(--border);">
-              <div class="text-[11px] mb-2" style="color: var(--text-muted);">Activity · last 16 weeks</div>
-              <div id="heatmapMobile" class="heatmap"></div>
-            </div>
           </div>
         </section>
 
@@ -292,7 +269,8 @@
               <p class="text-xs mt-0.5" style="color: var(--text-secondary);" id="vocabSubtitle">Your personal dictionary.</p>
             </div>
             <div class="flex items-center gap-2">
-              <button id="loadStarterBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs hidden">Load starter words</button>
+              <button id="loadStarterBtn" class="hidden" hidden></button>
+              <button id="packsBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5"><i data-lucide="package" class="w-3.5 h-3.5"></i> Word packs</button>
               <button id="bulkAddBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs flex items-center gap-1.5">
                 <i data-lucide="list-plus" class="w-3.5 h-3.5"></i> Bulk add
               </button>
@@ -316,7 +294,7 @@
               <select id="vocabSortSelect" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Sort">
                 <option value="recent">Recent</option>
                 <option value="az">A–Z</option>
-                <option value="mastery">Mastery</option>
+                <option value="mastery">Strongest</option>
                 <option value="due">Due first</option>
               </select>
             </div>
@@ -328,48 +306,97 @@
 
         <!-- VIEW: REVIEW -->
         <section id="view-review" class="view hidden space-y-5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 class="text-lg font-semibold tracking-tight">Review Cards</h1>
-              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Spaced-repetition flashcards · Space to flip · 1 / 2 to rate.</p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <input id="reviewSearchInput" type="search" placeholder="Filter…" class="input-field h-8 px-2.5 rounded-lg text-xs w-28 sm:w-36" />
-              <select id="reviewCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
-              <select id="reviewPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
-              <select id="reviewScopeSelect" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Which cards">
-                <option value="due">Due first</option>
-                <option value="dueOnly">Due only</option>
-                <option value="starred">Starred</option>
-                <option value="all">Everything (shuffled)</option>
-              </select>
-              <button id="restartReviewBtn" class="btn-ghost h-8 px-2.5 rounded-lg text-xs">Restart</button>
-            </div>
+          <div class="practice-head">
+            <button data-exit-focus class="icon-btn tap" aria-label="Back to Today" title="Back to Today (Esc)"><i data-lucide="x" class="w-4 h-4"></i></button>
+            <h1 class="text-sm font-medium flex-1">Flashcards</h1>
+            <button data-toggle-filters="reviewFilters" aria-expanded="false" aria-controls="reviewFilters" class="btn-ghost h-9 px-3 rounded-lg text-xs inline-flex items-center gap-1.5"><i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Filters</button>
+          </div>
+          <div id="reviewFilters" class="filter-bar">
+            <input id="reviewSearchInput" type="search" placeholder="Filter…" class="input-field h-9 px-2.5 rounded-lg text-xs w-32" aria-label="Filter cards" />
+            <select id="reviewCategoryFilter" class="input-field h-9 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
+            <select id="reviewPosFilter" class="input-field h-9 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
+            <select id="reviewScopeSelect" class="input-field h-9 px-2.5 rounded-lg text-xs" aria-label="Which cards">
+              <option value="due">Due and new</option>
+              <option value="starred">Starred</option>
+              <option value="all">Everything (shuffled)</option>
+            </select>
+            <button id="restartReviewBtn" class="btn-ghost h-9 px-2.5 rounded-lg text-xs">Restart</button>
           </div>
           <div id="reviewStage" class="max-w-xl mx-auto"></div>
         </section>
 
         <!-- VIEW: QUIZ -->
         <section id="view-quiz" class="view hidden space-y-5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 class="text-lg font-semibold tracking-tight">Practice Quiz</h1>
-              <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Three modes: pick the word, pick the meaning, or spell it from audio.</p>
-            </div>
-            <div id="quizFilterControls" class="flex flex-wrap items-center gap-2">
-              <input id="quizSearchInput" type="search" placeholder="Filter…" class="input-field h-8 px-2.5 rounded-lg text-xs w-28 sm:w-36" />
-              <select id="quizCategoryFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
-              <select id="quizPosFilter" class="input-field h-8 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
-            </div>
+          <div class="practice-head">
+            <button data-exit-focus class="icon-btn tap" aria-label="Back to Today" title="Back to Today (Esc)"><i data-lucide="x" class="w-4 h-4"></i></button>
+            <h1 class="text-sm font-medium flex-1">Practice quiz</h1>
+            <button data-toggle-filters="quizFilterControls" aria-expanded="false" aria-controls="quizFilterControls" class="btn-ghost h-9 px-3 rounded-lg text-xs inline-flex items-center gap-1.5"><i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Filters</button>
+          </div>
+          <div id="quizFilterControls" class="filter-bar">
+            <input id="quizSearchInput" type="search" placeholder="Filter…" class="input-field h-9 px-2.5 rounded-lg text-xs w-32" aria-label="Filter words" />
+            <select id="quizCategoryFilter" class="input-field h-9 px-2.5 rounded-lg text-xs" aria-label="Category"></select>
+            <select id="quizPosFilter" class="input-field h-9 px-2.5 rounded-lg text-xs" aria-label="Part of speech"></select>
           </div>
           <div id="quizStage" class="max-w-xl mx-auto"></div>
+        </section>
+
+        <!-- VIEW: PROGRESS -->
+        <section id="view-progress" class="view hidden space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <h1 class="text-lg font-semibold tracking-tight">Progress</h1>
+            <button data-today="share" class="btn-ghost h-9 px-3.5 rounded-lg text-xs inline-flex items-center gap-1.5"><i data-lucide="share-2" class="w-3.5 h-3.5"></i> Share my week</button>
+          </div>
+          <div id="mobileProgressSection">
+            <div class="surface rounded-xl px-4 py-3 grid grid-cols-3 gap-3 text-center">
+              <div>
+                <div class="text-[11px]" style="color: var(--text-muted);">Today</div>
+                <div id="mobTodayCount" class="font-mono-code text-sm font-semibold mt-0.5">0 / 5</div>
+              </div>
+              <div>
+                <div class="text-[11px]" style="color: var(--text-muted);">Streak</div>
+                <div id="mobStreak" class="font-mono-code text-sm font-semibold mt-0.5">0d</div>
+              </div>
+              <div>
+                <button id="mobDueBtn" class="w-full">
+                  <div class="text-[11px]" style="color: var(--text-muted);">Due</div>
+                  <div id="mobDueCount" class="font-mono-code text-sm font-semibold mt-0.5">0</div>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="progressWeek" class="surface rounded-xl p-5 space-y-3.5"></div>
+          <div id="progressMemory" class="surface rounded-xl p-5 space-y-4"></div>
+          <div id="progressFading" class="surface rounded-xl p-5 space-y-3 hidden"></div>
+          <div id="progressForecast" class="surface rounded-xl p-5 space-y-4"></div>
+      <div class="surface rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-medium">Words and reviews per day</span>
+          <div class="tf-group" id="timeframeButtons">
+            <div id="tfMorphPill" class="tf-morph-pill" aria-hidden="true"></div>
+            <button data-range="7" class="tf-btn active px-2 py-0.5 text-[10px] font-mono-code">7D</button>
+            <button data-range="14" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">14D</button>
+            <button data-range="30" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">30D</button>
+            <button data-range="90" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">90D</button>
+          </div>
+        </div>
+        <div id="peaksChart" class="peaks-chart relative h-40 w-full"></div>
+        <div class="flex items-center justify-between text-[11px] font-mono-code pt-1 border-t" style="border-color: var(--border); color: var(--text-muted);">
+          <span id="peakDayBadge">Peak: 0</span>
+          <span id="avgDailyRate">Avg: 0/d</span>
+        </div>
+      </div>
+
+      <div class="surface rounded-xl p-4 space-y-2.5">
+        <div class="text-sm font-medium">Last 16 weeks</div>
+        <div id="heatmapDesktop" class="heatmap"></div>
+      </div>
         </section>
 
         <!-- VIEW: RECAP -->
         <section id="view-recap" class="view hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h1 class="text-lg font-semibold tracking-tight">Daily Recap</h1>
+              <h1 class="text-lg font-semibold tracking-tight">Word History</h1>
               <p class="text-xs mt-0.5" style="color: var(--text-secondary);">Words grouped by the day you added them.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -465,15 +492,38 @@
             </div>
           </div>
 
-          <div class="surface rounded-xl p-5 flex items-center justify-between gap-4">
-            <div>
-              <h2 class="text-sm font-medium">Daily Word Target</h2>
-              <p class="text-xs mt-0.5" style="color: var(--text-muted);">Words added or reviewed each day to keep your streak.</p>
+          <div class="surface rounded-xl p-5 space-y-3">
+            <h2 class="text-sm font-medium">Your routine</h2>
+            <div class="setting-list">
+              <div class="setting-row">
+                <label for="sessionMinutesSelect" class="setting-text"><span class="setting-title">Daily session</span><span class="setting-hint">How long “Start today” should take.</span></label>
+                <select id="sessionMinutesSelect" class="input-field h-9 px-3 rounded-lg text-xs"><option value="3">About 3 minutes</option><option value="5">About 5 minutes</option><option value="10">About 10 minutes</option></select>
+              </div>
+              <div class="setting-row">
+                <label for="weeklyGoalSelect" class="setting-text"><span class="setting-title">Days per week</span><span class="setting-hint">One missed day a week is a rest day and never breaks your streak.</span></label>
+                <select id="weeklyGoalSelect" class="input-field h-9 px-3 rounded-lg text-xs"><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option><option value="4">4 days</option><option value="5">5 days</option><option value="6">6 days</option><option value="7">7 days</option></select>
+              </div>
+              <div class="setting-row">
+                <label for="dailyGoalInput" class="setting-text"><span class="setting-title">Daily goal</span><span class="setting-hint">Words added or answered each day.</span></label>
+                <span class="flex items-center gap-2">
+                  <input id="dailyGoalInput" type="number" min="1" max="50" value="5" class="input-field w-16 h-9 px-2 rounded-lg text-xs font-mono-code text-center" />
+                  <button id="saveGoalBtn" class="btn-ghost h-9 px-3 rounded-lg text-xs">Update</button>
+                </span>
+              </div>
             </div>
-            <div class="flex items-center gap-2">
-              <input id="dailyGoalInput" type="number" min="1" max="50" value="5" class="input-field w-16 h-9 px-2 rounded-lg text-xs font-mono-code text-center" aria-label="Daily goal" />
-              <button id="saveGoalBtn" class="btn-ghost h-9 px-3 rounded-lg text-xs">Update</button>
-            </div>
+          </div>
+
+          <div class="surface rounded-xl p-5 space-y-3">
+            <h2 class="text-sm font-medium">Daily reminder</h2>
+            <div id="reminderSettings"></div>
+          </div>
+
+          <div class="surface rounded-xl p-5 space-y-3">
+            <h2 class="text-sm font-medium">Save words from any page</h2>
+            <p class="text-xs leading-relaxed" style="color: var(--text-secondary);">On a computer, the browser extension saves a selected word together with its sentence. On Android, install Lexicon and use Share → Lexicon in any app.</p>
+            <a href="/lexicon-extension.zip" download class="btn-ghost h-9 px-3.5 rounded-lg text-xs inline-flex items-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5"></i> Download for Chrome or Edge</a>
+            <details class="text-xs" style="color: var(--text-secondary);"><summary class="cursor-pointer py-1">How to install it</summary>
+              <ol class="list-decimal pl-5 mt-1.5 space-y-1 leading-relaxed"><li>Unzip the download.</li><li>Open chrome://extensions and turn on Developer mode.</li><li>Choose “Load unpacked” and pick the unzipped folder.</li><li>Select a word on any page, right-click, then choose Save to Lexicon.</li></ol></details>
           </div>
 
           <div class="surface rounded-xl p-5 space-y-4">
@@ -575,7 +625,7 @@
               Your library, search, flashcards, quizzes, recap, charts, the built-in lexicon, syllables and on-device speech all work offline.
             </p>
             <div class="pt-1 flex flex-wrap gap-2">
-              <button id="resetDemoBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs">Restore starter 10 words</button>
+              <button id="resetDemoBtn" class="btn-ghost h-8 px-3 rounded-lg text-xs">Add the 10 starter words</button>
               <button id="clearAllDataBtn" class="btn-danger h-8 px-3 rounded-lg text-xs font-medium">Clear all vocabulary</button>
             </div>
           </div>
@@ -664,32 +714,9 @@
             <div class="text-[10px]" style="color: var(--text-muted);">to review</div>
           </div>
         </div>
-        <button id="dashReviewBtn" class="btn-ghost w-full h-8 rounded-lg text-xs flex items-center justify-center gap-1.5">
-          Start review session <i data-lucide="arrow-right" class="w-3 h-3"></i>
+        <button id="dashReviewBtn" data-today="start" class="btn-ghost w-full h-9 rounded-lg text-xs flex items-center justify-center gap-1.5">
+          Start today <i data-lucide="arrow-right" class="w-3 h-3"></i>
         </button>
-      </div>
-
-      <div class="surface rounded-xl p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium">Learning Peaks</span>
-          <div class="tf-group" id="timeframeButtons">
-            <div id="tfMorphPill" class="tf-morph-pill" aria-hidden="true"></div>
-            <button data-range="7" class="tf-btn active px-2 py-0.5 text-[10px] font-mono-code">7D</button>
-            <button data-range="14" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">14D</button>
-            <button data-range="30" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">30D</button>
-            <button data-range="90" class="tf-btn px-2 py-0.5 text-[10px] font-mono-code">90D</button>
-          </div>
-        </div>
-        <div id="peaksChart" class="peaks-chart relative h-40 w-full"></div>
-        <div class="flex items-center justify-between text-[11px] font-mono-code pt-1 border-t" style="border-color: var(--border); color: var(--text-muted);">
-          <span id="peakDayBadge">Peak: 0</span>
-          <span id="avgDailyRate">Avg: 0/d</span>
-        </div>
-      </div>
-
-      <div class="surface rounded-xl p-4 space-y-2.5">
-        <div class="text-xs font-medium">Activity</div>
-        <div id="heatmapDesktop" class="heatmap"></div>
       </div>
 
       <div class="surface rounded-xl p-4 space-y-2.5">
@@ -709,7 +736,7 @@
     <div id="mobileDockInner" class="mobile-dock relative grid grid-cols-5 items-center">
       <div id="mobileDockPill" class="mobile-dock-pill" aria-hidden="true"></div>
       <button data-mobile-tab="dashboard" class="mobile-tab-btn active flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="terminal" class="w-4 h-4"></i><span>Today</span>
+        <i data-lucide="sun" class="w-4 h-4"></i><span>Today</span>
       </button>
       <button data-mobile-tab="vocabulary" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
         <i data-lucide="book-open" class="w-4 h-4"></i><span>Library</span>
@@ -717,8 +744,8 @@
       <button data-mobile-tab="review" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
         <i data-lucide="layers" class="w-4 h-4"></i><span>Review</span>
       </button>
-      <button data-mobile-tab="quiz" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
-        <i data-lucide="circle-check-big" class="w-4 h-4"></i><span>Quiz</span>
+      <button data-mobile-tab="progress" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
+        <i data-lucide="chart-line" class="w-4 h-4"></i><span>Progress</span>
       </button>
       <button id="mobileMoreBtn" data-mobile-tab="more" class="mobile-tab-btn flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium">
         <i data-lucide="layout-grid" class="w-4 h-4"></i><span>More</span>
@@ -737,7 +764,8 @@
         </button>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
-        <button data-sheet-tab="recap" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="calendar" class="w-4 h-4"></i> Daily Recap</button>
+        <button data-sheet-tab="quiz" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="circle-check-big" class="w-4 h-4"></i> Practice Quiz</button>
+        <button data-sheet-tab="recap" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="calendar" class="w-4 h-4"></i> Word History</button>
         <button data-sheet-tab="categories" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="hash" class="w-4 h-4"></i> Categories</button>
         <button data-sheet-tab="settings" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i> Settings &amp; AI</button>
         <button data-sheet-tab="backup" class="sheet-nav-btn elevated rounded-xl p-3.5 text-left flex items-center gap-2.5 text-xs font-medium"><i data-lucide="hard-drive" class="w-4 h-4"></i> Backup &amp; Data</button>
@@ -991,9 +1019,9 @@
         <div><span>Save in editor</span><span class="kbd">⌘↵</span></div>
         <div><span>Flip flashcard</span><span class="kbd">Space</span></div>
         <div><span>Listen</span><span class="kbd">L</span></div>
-        <div><span>Rate card (Again / Got it)</span><span class="flex gap-1"><span class="kbd">1</span><span class="kbd">2</span></span></div>
+        <div><span>Rate card (Again / Got it / Easy)</span><span class="flex gap-1"><span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span></span></div>
         <div><span>Answer quiz option</span><span class="flex gap-1"><span class="kbd">1-4</span><span class="kbd">A-D</span></span></div>
-        <div><span>Jump to view</span><span class="flex gap-1"><span class="kbd">g</span><span class="kbd">t/v/r/q</span></span></div>
+        <div><span>Jump to view</span><span class="flex gap-1"><span class="kbd">g</span><span class="kbd">t/v/r/q/p</span></span></div>
         <div><span>Show shortcuts</span><span class="kbd">?</span></div>
       </div>
     </div>
@@ -1023,11 +1051,15 @@
   <div id="toastContainer" class="fixed bottom-20 lg:bottom-4 right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none" aria-live="polite"></div>
   <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
 
-  <script defer src="./js/dictionary.js"></script>
-  <script defer src="./js/icons.js"></script>
-  <script defer src="./js/lexapi.js"></script>
-  <script defer src="./js/fx.js"></script>
-  <script defer src="./js/cloud.js"></script>
-  <script defer src="./js/app.js"></script>
+  <script defer src="/js/srs.js?v=9"></script>
+  <script defer src="/js/dictionary.js?v=9"></script>
+  <script defer src="/js/packs.js?v=9"></script>
+  <script defer src="/js/icons.js?v=9"></script>
+  <script defer src="/js/lexapi.js?v=9"></script>
+  <script defer src="/js/fx.js?v=9"></script>
+  <script defer src="/js/cloud.js?v=9"></script>
+  <script defer src="/js/app.js?v=9"></script>
+  <script defer src="/js/session.js?v=9"></script>
+  <script defer src="/js/extras.js?v=9"></script>
 </body>
 </html>

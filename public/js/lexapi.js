@@ -162,6 +162,8 @@ window.LexiconAPI = (function () {
     const maxDist = Math.max(2, Math.floor(word.length / 3));
     const candidates = new Map();
     let selfFreq = null;
+    let checked = false; // did a real word list answer?
+    const inPack = !!(window.LexiconPacks && window.LexiconPacks.findPackWord(word));
 
     // Local candidates always (works offline)
     [...Object.keys(OFFLINE_DICTIONARY), ...(opts.libraryWords || []).map(w => w.toLowerCase())].forEach(k => {
@@ -175,6 +177,7 @@ window.LexiconAPI = (function () {
           fetchJSON(`https://api.datamuse.com/words?sl=${encodeURIComponent(word)}&md=f&max=15`, {}, 4000),
           fetchJSON(`https://api.datamuse.com/sug?s=${encodeURIComponent(word)}&max=10`, {}, 4000)
         ]);
+        checked = true;
         const freqOf = item => {
           const t = (item.tags || []).find(x => x.startsWith('f:'));
           return t ? parseFloat(t.slice(2)) : 0;
@@ -202,13 +205,15 @@ window.LexiconAPI = (function () {
     const best = ranked[0];
     // Misspelled when a close neighbour is far more common than what was typed
     const self = selfFreq || 0;
-    const likelyMisspelled = !OFFLINE_DICTIONARY[word] && !!best && best.dist <= 2 &&
+    // Offline we only know a few words, so an unknown word is not proof of a typo:
+    // correct single-letter slips only ("lucit"), never "candor" to "candid".
+    const likelyMisspelled = !OFFLINE_DICTIONARY[word] && !inPack && !!best && best.dist <= (checked ? 2 : 1) &&
       (self === 0 ? best.freq >= 0.02 : best.freq >= Math.max(0.5, self * 15));
-    const known = !likelyMisspelled && (!!OFFLINE_DICTIONARY[word] || self >= 0.08);
+    const known = !likelyMisspelled && (!!OFFLINE_DICTIONARY[word] || inPack || self >= 0.08);
     // Only offer alternatives that are real, reasonably common words
     const solid = ranked.filter(r => r.freq >= 0.3 || r === best);
     const result = { likelyMisspelled, known, suggestions: (likelyMisspelled ? solid : ranked).map(r => r.word) };
-    if (isOnline(opts.settings)) cacheSet(cacheKey, result);
+    if (checked) cacheSet(cacheKey, result);
     return result;
   }
 
@@ -572,6 +577,13 @@ The user typed: "${word.replace(/"/g, "'")}".
     return text.replace(/^["“]|["”]$/g, '').trim();
   }
 
+  /** General request for stories and sentence feedback. */
+  async function ask(settings, prompt, schema = null, { maxTokens = 1024 } = {}) {
+    if (!isOnline(settings)) throw new GeminiError('offline', 'This needs an internet connection.');
+    const r = await geminiGenerate(settings, prompt, { json: !!schema, schema, maxTokens, timeoutMs: 20000, budgetMs: 30000 });
+    return schema ? r.data : r.text;
+  }
+
   async function testGemini(settings) {
     const key = (settings.geminiApiKey || '').trim();
     const store = await probeModels(key, { force: true });
@@ -700,6 +712,7 @@ The user typed: "${word.replace(/"/g, "'")}".
     spellCheck,
     enrich,
     aiAssist,
+    ask,
     testGemini,
     listGeminiModels,
     cachedModels,
